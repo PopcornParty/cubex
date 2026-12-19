@@ -247,8 +247,10 @@ function CubeViewport({
       const reference = Math.abs(normal.y) > 0.5
         ? new THREE.Vector3(0, 0, 1)
         : new THREE.Vector3(0, 1, 0);
+      // Clockwise is always -90° around the outward face normal, independent
+      // of whether that normal points along +X/+Y/+Z or -X/-Y/-Z.
       const tangent = new THREE.Vector3().crossVectors(normal, reference)
-        .normalize().multiplyScalar(Math.sign(targetAngle));
+        .normalize().multiplyScalar(move.endsWith("'") ? 1 : -1);
       const arrowOrigin = normal.clone().multiplyScalar(1.58).add(reference.clone().multiplyScalar(0.52));
       activeArrow = new THREE.ArrowHelper(tangent, arrowOrigin, 0.72, 0x8fc5ff, 0.22, 0.13);
       cubeGroup.add(activeArrow);
@@ -348,29 +350,6 @@ function FaceMiniPreview({ face, cube }: { face: Face; cube: CubeState }) {
   return (
     <div className="mini-face" aria-label={`${FACE_NAMES[face]} face`}>
       {cube[face].map((color, i) => <span key={i} style={{ background: color }} />)}
-    </div>
-  );
-}
-
-function MoveVisual({ move }: { move: string }) {
-  const face = move[0] as Face;
-  const clockwise = !move.endsWith("'");
-  const half = move.endsWith("2");
-  const direction = half ? "Half turn" : clockwise ? "Clockwise" : "Anticlockwise";
-  return (
-    <div className="move-visual" aria-label={`Visual guide: turn the ${FACE_NAMES[face]} face ${direction.toLowerCase()}`}>
-      <div className="move-face-diagram">
-        <div className="move-face-grid">
-          {Array.from({ length: 9 }, (_, index) => <span key={index} style={{ background: FACE_COLORS[face] }} />)}
-        </div>
-        <div className={half ? "turn-arrow half" : clockwise ? "turn-arrow clockwise" : "turn-arrow anticlockwise"}>
-          <span>{half ? "↻" : clockwise ? "↻" : "↺"}</span>
-        </div>
-      </div>
-      <div className="move-visual-caption">
-        <strong>{FACE_NAMES[face]} FACE</strong>
-        <span>{direction}{half ? " · 180°" : " · 90°"}</span>
-      </div>
     </div>
   );
 }
@@ -613,7 +592,6 @@ export default function App() {
             {solution.length > 0 ? <>
               {solutionStep < solution.length ? <div className="current-move">
                 <span className="step-counter">STEP {solutionStep + 1} OF {solution.length}</span>
-                <MoveVisual move={solution[solutionStep]} />
                 <strong>{explainMove(solution[solutionStep])}</strong>
                 <p>Use the separate solution cube below to watch this exact turn. Rotate it to check the face and direction, then copy it on your real cube without changing the cube's orientation.</p>
               </div> : <div className="all-done"><strong>🎉 That's every turn!</strong><p>Your cube should now be solved.</p></div>}
