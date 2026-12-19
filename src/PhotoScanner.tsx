@@ -45,52 +45,54 @@ function classify(r: number, g: number, b: number): string {
   return best.hex;
 }
 
-function readFace(file: File, rotation: number, cropScale: number): Promise<{ url: string; colors: string[] }> {
-  return new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(file);
-    const image = new Image();
-    image.onload = () => {
-      try {
-        const canvas = document.createElement("canvas");
-        canvas.width = 360; canvas.height = 360;
-        const ctx = canvas.getContext("2d", { willReadFrequently: true });
-        if (!ctx) throw new Error("This browser could not read the photo.");
-        const side = Math.min(image.naturalWidth, image.naturalHeight) * cropScale;
-        const sx = (image.naturalWidth - side) / 2;
-        const sy = (image.naturalHeight - side) / 2;
-        ctx.save();
-        ctx.translate(180, 180);
-        ctx.rotate(rotation * Math.PI / 180);
-        ctx.drawImage(image, sx, sy, side, side, -180, -180, 360, 360);
-        ctx.restore();
-        const colors: string[] = [];
-        for (let row = 0; row < 3; row++) {
-          for (let col = 0; col < 3; col++) {
-            const values: number[][] = [];
-            const cx = Math.round((col + 0.5) * 120);
-            const cy = Math.round((row + 0.5) * 120);
-            for (let y = cy - 7; y <= cy + 7; y++) {
-              for (let x = cx - 7; x <= cx + 7; x++) {
-                const pixel = ctx.getImageData(x, y, 1, 1).data;
-                values.push([pixel[0], pixel[1], pixel[2]]);
-              }
-            }
-            const median = [0,1,2].map((channel) => {
-              const sorted = values.map((v) => v[channel]).sort((a,b) => a-b);
-              return sorted[Math.floor(sorted.length / 2)];
-            });
-            colors.push(classify(median[0], median[1], median[2]));
+async function readFace(file: File, rotation: number, cropScale: number): Promise<{ url: string; colors: string[] }> {
+  // Decode without applying the photo's EXIF orientation. The scanner must never
+  // silently rotate a face; only the user's Rotate 90° control may do that.
+  let bitmap: ImageBitmap;
+  try {
+    bitmap = await createImageBitmap(file, { imageOrientation: "none" });
+  } catch {
+    bitmap = await createImageBitmap(file);
+  }
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = 360; canvas.height = 360;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    if (!ctx) throw new Error("This browser could not read the photo.");
+    const side = Math.min(bitmap.width, bitmap.height) * cropScale;
+    const sx = (bitmap.width - side) / 2;
+    const sy = (bitmap.height - side) / 2;
+    ctx.save();
+    ctx.translate(180, 180);
+    ctx.rotate(rotation * Math.PI / 180);
+    ctx.drawImage(bitmap, sx, sy, side, side, -180, -180, 360, 360);
+    ctx.restore();
+    const colors: string[] = [];
+    for (let row = 0; row < 3; row++) {
+      for (let col = 0; col < 3; col++) {
+        const values: number[][] = [];
+        const cx = Math.round((col + 0.5) * 120);
+        const cy = Math.round((row + 0.5) * 120);
+        for (let y = cy - 7; y <= cy + 7; y++) {
+          for (let x = cx - 7; x <= cx + 7; x++) {
+            const pixel = ctx.getImageData(x, y, 1, 1).data;
+            values.push([pixel[0], pixel[1], pixel[2]]);
           }
         }
-        resolve({ url, colors });
-      } catch (error) {
-        URL.revokeObjectURL(url);
-        reject(error);
+        const median = [0,1,2].map((channel) => {
+          const sorted = values.map((v) => v[channel]).sort((a,b) => a-b);
+          return sorted[Math.floor(sorted.length / 2)];
+        });
+        colors.push(classify(median[0], median[1], median[2]));
       }
-    };
-    image.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Could not open that image.")); };
-    image.src = url;
-  });
+    }
+    const blob = await new Promise<Blob>((resolve, reject) =>
+      canvas.toBlob((value) => value ? resolve(value) : reject(new Error("Could not prepare the photo preview.")), "image/jpeg", 0.92)
+    );
+    return { url: URL.createObjectURL(blob), colors };
+  } finally {
+    bitmap.close();
+  }
 }
 
 export default function PhotoScanner({
@@ -215,8 +217,8 @@ export default function PhotoScanner({
         <div className="scanner-instructions"><strong>{NAMES[face]}</strong><p>{GUIDES[face]}</p>
           <small>Fill the photo with just this square face. Keep the camera straight-on, use bright even light, and avoid glare.</small></div>
         {photos[face] ? <div className="scanner-photo-wrap">
-          <img src={photos[face]!.url} alt={NAMES[face] + " cube face"} style={{ transform: `rotate(${photos[face]!.rotation}deg)` }} />
-          <div className="scanner-grid" style={{ transform: `rotate(${photos[face]!.rotation}deg)` }}>{photos[face]!.colors.map((color, i) => <button type="button" aria-label={`Sticker ${i+1}: ${color}. Tap to correct`} key={i} style={{ background: color, outline: selectedSticker === i ? "3px solid #fff" : "none" }} onClick={() => setSelectedSticker(i)} />)}</div>
+          <img src={photos[face]!.url} alt={NAMES[face] + " cube face"} />
+          <div className="scanner-grid">{photos[face]!.colors.map((color, i) => <button type="button" aria-label={`Sticker ${i+1}: ${color}. Tap to correct`} key={i} style={{ background: color, outline: selectedSticker === i ? "3px solid #fff" : "none" }} onClick={() => setSelectedSticker(i)} />)}</div>
         </div> : <div className="scanner-empty"><span>▦</span><strong>No photo yet</strong><small>Choose a photo or use your phone camera.</small></div>}
         <div className="scanner-actions">
           <label className="secondary-button upload-photo">📷 {photos[face] ? "Replace photo" : "Take / choose photo"}
