@@ -30,22 +30,28 @@ const GUIDES: Record<Face, string> = {
   B: "Hold BLUE facing you; keep WHITE along the top edge and RED on the left.",
 };
 
+function rgbToLab(r: number, g: number, b: number): [number, number, number] {
+  const linear = [r, g, b].map((v) => { const s = v / 255; return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; });
+  const x = (linear[0]*0.4124564 + linear[1]*0.3575761 + linear[2]*0.1804375) / 0.95047;
+  const y = linear[0]*0.2126729 + linear[1]*0.7151522 + linear[2]*0.072175;
+  const z = (linear[0]*0.0193339 + linear[1]*0.119192 + linear[2]*0.9503041) / 1.08883;
+  const f = (v: number) => v > 0.008856 ? Math.cbrt(v) : 7.787*v + 16/116;
+  const fx=f(x), fy=f(y), fz=f(z);
+  return [116*fy-16, 500*(fx-fy), 200*(fy-fz)];
+}
+const PALETTE_LAB = PALETTE.map((color) => rgbToLab(...color.rgb));
 function classify(r: number, g: number, b: number): string {
-  // Compare normalized channel ratios so moderate brightness changes matter less.
-  const total = Math.max(1, r + g + b);
-  const sample = [r / total, g / total, b / total];
-  let best = PALETTE[0];
-  let bestDistance = Infinity;
-  for (const color of PALETTE) {
-    const sum = color.rgb.reduce((s, v) => s + v, 0);
-    const ref = color.rgb.map((v) => v / sum);
-    const distance = sample.reduce((s, v, i) => s + (v - ref[i]) ** 2, 0);
-    if (distance < bestDistance) { bestDistance = distance; best = color; }
+  const sample = rgbToLab(r,g,b);
+  let bestIndex=0, bestDistance=Infinity;
+  for (let i=0;i<PALETTE_LAB.length;i++) {
+    const ref=PALETTE_LAB[i];
+    const distance=(sample[0]-ref[0])**2+(sample[1]-ref[1])**2+(sample[2]-ref[2])**2;
+    if(distance<bestDistance){bestDistance=distance;bestIndex=i;}
   }
-  return best.hex;
+  return PALETTE[bestIndex].hex;
 }
 
-async function readFace(file: File, rotation: number, cropScale: number): Promise<{ url: string; colors: string[] }> {
+async function readFace(file: File, face: Face, rotation: number, cropScale: number): Promise<{ url: string; colors: string[] }> {
   // Decode without applying the photo's EXIF orientation. The scanner must never
   // silently rotate a face; only the user's Rotate 90° control may do that.
   let bitmap: ImageBitmap;
@@ -83,7 +89,7 @@ async function readFace(file: File, rotation: number, cropScale: number): Promis
           const sorted = values.map((v) => v[channel]).sort((a,b) => a-b);
           return sorted[Math.floor(sorted.length / 2)];
         });
-        colors.push(classify(median[0], median[1], median[2]));
+        colors.push(row === 1 && col === 1 ? CENTRES[face] : classify(median[0], median[1], median[2]));
       }
     }
     const blob = await new Promise<Blob>((resolve, reject) =>
@@ -128,7 +134,7 @@ export default function PhotoScanner({
     setBusy(true); setError("");
     try {
       const existing = photos[face];
-      const result = await readFace(file, existing?.rotation ?? 0, cropScale);
+      const result = await readFace(file, face, existing?.rotation ?? 0, cropScale);
       if (existing?.url) URL.revokeObjectURL(existing.url);
       setPhotos((current) => ({ ...current, [face]: { ...result, file, rotation: existing?.rotation ?? 0 } }));
       setPreviewCube((current) => ({ ...current, [face]: result.colors.map((color, index) => index === 4 ? CENTRES[face] : color) }));
@@ -143,7 +149,7 @@ export default function PhotoScanner({
     setBusy(true);
     try {
       const rotation = (current.rotation + 90) % 360;
-      const result = await readFace(current.file, rotation, cropScale);
+      const result = await readFace(current.file, face, rotation, cropScale);
       URL.revokeObjectURL(current.url);
       setPhotos((items) => ({ ...items, [face]: { ...result, file: current.file, rotation } }));
       setPreviewCube((items) => ({ ...items, [face]: result.colors.map((color, index) => index === 4 ? CENTRES[face] : color) }));
@@ -160,7 +166,7 @@ export default function PhotoScanner({
       for (const f of ORDER) {
         const current = photos[f];
         if (!current) continue;
-        const result = await readFace(current.file, current.rotation, value);
+        const result = await readFace(current.file, f, current.rotation, value);
         URL.revokeObjectURL(current.url);
         updated[f] = { ...result, file: current.file, rotation: current.rotation };
       }
@@ -231,7 +237,7 @@ export default function PhotoScanner({
           <strong>Wrong colour? Tap a square above, then choose its real colour.</strong>
           {selectedSticker !== null && <div className="scanner-palette">{PALETTE.map((p) => <button type="button" key={p.name} title={p.name} aria-label={p.name} style={{ background: p.hex }} onClick={() => correctSticker(p.hex)} />)}<button type="button" className="scanner-clear-selection" onClick={() => setSelectedSticker(null)}>Cancel</button></div>}
         </div>}
-        <div className="scanner-framing"><label htmlFor="scanner-crop">Face framing: {Math.round(cropScale*100)}%</label><input id="scanner-crop" type="range" min="45" max="100" step="5" value={Math.round(cropScale*100)} disabled={busy} onChange={(e) => void updateCropScale(Number(e.target.value)/100)} /><small>Lower this if the cube face is smaller in the photo. Keep the face centred.</small></div>
+        <div className="scanner-framing"><div className="scanner-framing-heading"><label htmlFor="scanner-crop">Face framing: {Math.round(cropScale*100)}%</label><button type="button" className="secondary-button" disabled={busy || !photos[face]} onClick={() => void updateCropScale(0.7)}>Auto zoom</button><button type="button" className="secondary-button" disabled={busy || !photos[face]} onClick={() => void updateCropScale(1)}>Reset</button></div><input id="scanner-crop" type="range" min="45" max="100" step="5" value={Math.round(cropScale*100)} disabled={busy} onChange={(e) => void updateCropScale(Number(e.target.value)/100)} /><small>Auto zoom crops closer to a centred face. Adjust the slider if needed.</small></div>
         {photos[face] && <p className="scanner-detected">Detected colours are shown over the photo. Check the face orientation and lighting; you can correct any mistakes in the 3D builder after importing.</p>}
         {error && <p className="scanner-error" role="alert">{error}</p>}
         {busy && <p className="scanner-detected">Reading photo…</p>}
