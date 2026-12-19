@@ -165,14 +165,14 @@ function CubeViewport({
             });
             const sticker = new THREE.Mesh(new THREE.PlaneGeometry(0.82, 0.82), material);
             sticker.position.set(
-              x + normal.x * 0.492,
-              y + normal.y * 0.492,
-              z + normal.z * 0.492,
+              normal.x * 0.492,
+              normal.y * 0.492,
+              normal.z * 0.492,
             );
             sticker.rotation.copy(rotation);
             sticker.userData = { face, index };
             stickerMeshes.push(sticker);
-            cubeGroup.add(sticker);
+            cubie.add(sticker);
           }
         }
       }
