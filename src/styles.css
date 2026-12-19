@@ -367,3 +367,7 @@ h1 span { color: #73b6ff; }
  .scanner-live-cube-heading > span { text-align:left; }
  .scanner-cube-viewport { height:290px; }
 }
+
+.scanner-framing-heading { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+.scanner-framing-heading label { margin-right:auto; }
+.scanner-framing-heading .secondary-button { padding:7px 10px; font-size:11px; }
