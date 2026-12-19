@@ -338,3 +338,14 @@ h1 span { color: #73b6ff; }
  .scanner-footer { align-items:stretch; flex-direction:column; }
  .scanner-import { width:100%; }
 }
+
+.scanner-grid { pointer-events:auto; }
+.scanner-grid button { min-width:0; min-height:0; border:1px dashed #ffffffb0; box-shadow:inset 0 0 0 1px #0008; opacity:.82; cursor:pointer; padding:0; }
+.scanner-grid button:focus-visible { outline:3px solid #fff; outline-offset:-3px; }
+.scanner-correction,.scanner-framing { display:flex; flex-direction:column; gap:8px; margin-top:12px; padding:10px; border:1px solid #2b4056; border-radius:10px; color:#aabbd0; font-size:11px; }
+.scanner-correction strong,.scanner-framing label { color:#e7eef7; }
+.scanner-palette { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+.scanner-palette button { width:30px; height:30px; border:2px solid #ffffff80; border-radius:50%; cursor:pointer; }
+.scanner-palette .scanner-clear-selection { width:auto; height:auto; padding:6px 9px; border-radius:7px; background:#26384a; color:#e5eef8; }
+.scanner-framing input { width:100%; accent-color:#e45b4f; }
+.scanner-correction small,.scanner-framing small { color:#8195aa; }

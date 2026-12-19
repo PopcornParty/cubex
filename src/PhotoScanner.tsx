@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 
 type Face = "U" | "R" | "F" | "D" | "L" | "B";
 type CubeState = Record<Face, string[]>;
-type FacePhoto = { url: string; colors: string[]; rotation: number };
+type FacePhoto = { url: string; file: File; colors: string[]; rotation: number };
 
 const ORDER: Face[] = ["U", "R", "F", "D", "L", "B"];
 const NAMES: Record<Face, string> = {
@@ -45,7 +45,7 @@ function classify(r: number, g: number, b: number): string {
   return best.hex;
 }
 
-function readFace(file: File, rotation: number): Promise<{ url: string; colors: string[] }> {
+function readFace(file: File, rotation: number, cropScale: number): Promise<{ url: string; colors: string[] }> {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file);
     const image = new Image();
@@ -55,7 +55,7 @@ function readFace(file: File, rotation: number): Promise<{ url: string; colors: 
         canvas.width = 360; canvas.height = 360;
         const ctx = canvas.getContext("2d", { willReadFrequently: true });
         if (!ctx) throw new Error("This browser could not read the photo.");
-        const side = Math.min(image.naturalWidth, image.naturalHeight);
+        const side = Math.min(image.naturalWidth, image.naturalHeight) * cropScale;
         const sx = (image.naturalWidth - side) / 2;
         const sy = (image.naturalHeight - side) / 2;
         ctx.save();
@@ -103,6 +103,8 @@ export default function PhotoScanner({
   const [face, setFace] = useState<Face>("F");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [cropScale, setCropScale] = useState(1);
+  const [selectedSticker, setSelectedSticker] = useState<number | null>(null);
   const count = useMemo(() => ORDER.filter((f) => photos[f]).length, [photos]);
 
   useEffect(() => () => {
@@ -117,9 +119,9 @@ export default function PhotoScanner({
     setBusy(true); setError("");
     try {
       const existing = photos[face];
-      const result = await readFace(file, existing?.rotation ?? 0);
+      const result = await readFace(file, existing?.rotation ?? 0, cropScale);
       if (existing?.url) URL.revokeObjectURL(existing.url);
-      setPhotos((current) => ({ ...current, [face]: { ...result, rotation: existing?.rotation ?? 0 } }));
+      setPhotos((current) => ({ ...current, [face]: { ...result, file, rotation: existing?.rotation ?? 0 } }));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not read that photo.");
     } finally { setBusy(false); }
@@ -130,16 +132,40 @@ export default function PhotoScanner({
     if (!current) return;
     setBusy(true);
     try {
-      const response = await fetch(current.url);
-      const blob = await response.blob();
-      const file = new File([blob], "cube-face.jpg", { type: blob.type || "image/jpeg" });
       const rotation = (current.rotation + 90) % 360;
-      const result = await readFace(file, rotation);
+      const result = await readFace(current.file, rotation, cropScale);
       URL.revokeObjectURL(current.url);
-      setPhotos((items) => ({ ...items, [face]: { ...result, rotation } }));
+      setPhotos((items) => ({ ...items, [face]: { ...result, file: current.file, rotation } }));
     } catch {
       setError("Couldn't rotate that photo. Please upload it again.");
     } finally { setBusy(false); }
+  };
+
+  const updateCropScale = async (value: number) => {
+    setCropScale(value);
+    setBusy(true); setError("");
+    try {
+      const updated: Partial<Record<Face, FacePhoto>> = { ...photos };
+      for (const f of ORDER) {
+        const current = photos[f];
+        if (!current) continue;
+        const result = await readFace(current.file, current.rotation, value);
+        URL.revokeObjectURL(current.url);
+        updated[f] = { ...result, file: current.file, rotation: current.rotation };
+      }
+      setPhotos(updated);
+    } catch {
+      setError("Couldn't re-read the photos with that framing. Please try again.");
+    } finally { setBusy(false); }
+  };
+
+  const correctSticker = (color: string) => {
+    if (selectedSticker === null || !photos[face]) return;
+    setPhotos((current) => ({
+      ...current,
+      [face]: { ...current[face]!, colors: current[face]!.colors.map((c, i) => i === selectedSticker ? color : c) }
+    }));
+    setSelectedSticker(null);
   };
 
   const apply = () => {
@@ -173,7 +199,7 @@ export default function PhotoScanner({
           <small>Fill the photo with just this square face. Keep the camera straight-on, use bright even light, and avoid glare.</small></div>
         {photos[face] ? <div className="scanner-photo-wrap">
           <img src={photos[face]!.url} alt={NAMES[face] + " cube face"} style={{ transform: `rotate(${photos[face]!.rotation}deg)` }} />
-          <div className="scanner-grid" style={{ transform: `rotate(${photos[face]!.rotation}deg)` }}>{photos[face]!.colors.map((color, i) => <span key={i} style={{ background: color }} />)}</div>
+          <div className="scanner-grid" style={{ transform: `rotate(${photos[face]!.rotation}deg)` }}>{photos[face]!.colors.map((color, i) => <button type="button" aria-label={`Sticker ${i+1}: ${color}. Tap to correct`} key={i} style={{ background: color, outline: selectedSticker === i ? "3px solid #fff" : "none" }} onClick={() => setSelectedSticker(i)} />)}</div>
         </div> : <div className="scanner-empty"><span>▦</span><strong>No photo yet</strong><small>Choose a photo or use your phone camera.</small></div>}
         <div className="scanner-actions">
           <label className="secondary-button upload-photo">📷 {photos[face] ? "Replace photo" : "Take / choose photo"}
@@ -182,6 +208,11 @@ export default function PhotoScanner({
           <button className="secondary-button" onClick={() => void rotate()} disabled={!photos[face] || busy}>Rotate 90°</button>
           {photos[face] && <button className="secondary-button" onClick={() => { URL.revokeObjectURL(photos[face]!.url); setPhotos((items) => { const copy = { ...items }; delete copy[face]; return copy; }); }}>Remove</button>}
         </div>
+        {photos[face] && <div className="scanner-correction">
+          <strong>Wrong colour? Tap a square above, then choose its real colour.</strong>
+          {selectedSticker !== null && <div className="scanner-palette">{PALETTE.map((p) => <button type="button" key={p.name} title={p.name} aria-label={p.name} style={{ background: p.hex }} onClick={() => correctSticker(p.hex)} />)}<button type="button" className="scanner-clear-selection" onClick={() => setSelectedSticker(null)}>Cancel</button></div>}
+        </div>}
+        <div className="scanner-framing"><label htmlFor="scanner-crop">Face framing: {Math.round(cropScale*100)}%</label><input id="scanner-crop" type="range" min="45" max="100" step="5" value={Math.round(cropScale*100)} disabled={busy} onChange={(e) => void updateCropScale(Number(e.target.value)/100)} /><small>Lower this if the cube face is smaller in the photo. Keep the face centred.</small></div>
         {photos[face] && <p className="scanner-detected">Detected colours are shown over the photo. Check the face orientation and lighting; you can correct any mistakes in the 3D builder after importing.</p>}
         {error && <p className="scanner-error" role="alert">{error}</p>}
         {busy && <p className="scanner-detected">Reading photo…</p>}
