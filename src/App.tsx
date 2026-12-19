@@ -157,14 +157,12 @@ function CubeViewport({
             if (!isOuter) continue;
 
             const index = getStickerIndex(face, x, y, z);
-            const key = `${face}-${index}`;
             const material = new THREE.MeshStandardMaterial({
               color: cubeRef.current[face][index],
               roughness: 0.34,
               metalness: 0.02,
               side: THREE.DoubleSide,
             });
-            stickerMaterialByKey.set(key, material);
             const sticker = new THREE.Mesh(new THREE.PlaneGeometry(0.82, 0.82), material);
             sticker.position.set(
               x + normal.x * 0.492,
