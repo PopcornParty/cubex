@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 type Face = "U" | "R" | "F" | "D" | "L" | "B";
 type CubeState = Record<Face, string[]>;
@@ -94,10 +94,11 @@ function readFace(file: File, rotation: number, cropScale: number): Promise<{ ur
 }
 
 export default function PhotoScanner({
-  onApply, onCancel,
+  onApply, onCancel, renderCube,
 }: {
   onApply: (cube: CubeState) => void;
   onCancel: () => void;
+  renderCube: (cube: CubeState, onStickerClick: (hit: { face: Face; index: number }) => void, selectedColor: string) => ReactNode;
 }) {
   const [photos, setPhotos] = useState<Partial<Record<Face, FacePhoto>>>({});
   const [face, setFace] = useState<Face>("F");
@@ -105,6 +106,12 @@ export default function PhotoScanner({
   const [error, setError] = useState("");
   const [cropScale, setCropScale] = useState(1);
   const [selectedSticker, setSelectedSticker] = useState<number | null>(null);
+  const [selectedColor, setSelectedColor] = useState(PALETTE[2].hex);
+  const [previewCube, setPreviewCube] = useState<CubeState>(() => ({
+    U: Array(9).fill(CENTRES.U), R: Array(9).fill(CENTRES.R),
+    F: Array(9).fill(CENTRES.F), D: Array(9).fill(CENTRES.D),
+    L: Array(9).fill(CENTRES.L), B: Array(9).fill(CENTRES.B),
+  }));
   const count = useMemo(() => ORDER.filter((f) => photos[f]).length, [photos]);
 
   useEffect(() => () => {
@@ -122,6 +129,7 @@ export default function PhotoScanner({
       const result = await readFace(file, existing?.rotation ?? 0, cropScale);
       if (existing?.url) URL.revokeObjectURL(existing.url);
       setPhotos((current) => ({ ...current, [face]: { ...result, file, rotation: existing?.rotation ?? 0 } }));
+      setPreviewCube((current) => ({ ...current, [face]: result.colors.map((color, index) => index === 4 ? CENTRES[face] : color) }));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not read that photo.");
     } finally { setBusy(false); }
@@ -136,6 +144,7 @@ export default function PhotoScanner({
       const result = await readFace(current.file, rotation, cropScale);
       URL.revokeObjectURL(current.url);
       setPhotos((items) => ({ ...items, [face]: { ...result, file: current.file, rotation } }));
+      setPreviewCube((items) => ({ ...items, [face]: result.colors.map((color, index) => index === 4 ? CENTRES[face] : color) }));
     } catch {
       setError("Couldn't rotate that photo. Please upload it again.");
     } finally { setBusy(false); }
@@ -154,6 +163,11 @@ export default function PhotoScanner({
         updated[f] = { ...result, file: current.file, rotation: current.rotation };
       }
       setPhotos(updated);
+      setPreviewCube((currentCube) => {
+        const next = { ...currentCube };
+        for (const f of ORDER) if (updated[f]) next[f] = updated[f]!.colors.map((color, index) => index === 4 ? CENTRES[f] : color);
+        return next;
+      });
     } catch {
       setError("Couldn't re-read the photos with that framing. Please try again.");
     } finally { setBusy(false); }
@@ -165,19 +179,22 @@ export default function PhotoScanner({
       ...current,
       [face]: { ...current[face]!, colors: current[face]!.colors.map((c, i) => i === selectedSticker ? color : c) }
     }));
+    setPreviewCube((current) => ({ ...current, [face]: current[face].map((c, i) => i === selectedSticker ? color : c) }));
     setSelectedSticker(null);
+  };
+
+  const handle3dStickerClick = ({ face: hitFace, index }: { face: Face; index: number }) => {
+    if (index === 4) return;
+    setPreviewCube((current) => ({ ...current, [hitFace]: current[hitFace].map((c, i) => i === index ? selectedColor : c) }));
+    setPhotos((current) => current[hitFace] ? ({
+      ...current,
+      [hitFace]: { ...current[hitFace]!, colors: current[hitFace]!.colors.map((c, i) => i === index ? selectedColor : c) }
+    }) : current);
   };
 
   const apply = () => {
     if (count !== 6) return;
-    const next = {} as CubeState;
-    for (const f of ORDER) {
-      const detected = photos[f]!.colors.slice();
-      // Centres define the fixed CUBEX colour scheme; never trust a noisy centre sample.
-      detected[4] = CENTRES[f];
-      next[f] = detected;
-    }
-    onApply(next);
+    onApply(previewCube);
   };
 
   return <section className="photo-scanner">
@@ -206,7 +223,7 @@ export default function PhotoScanner({
             <input type="file" accept="image/*" capture="environment" onChange={(e) => { void addPhoto(e.target.files?.[0]); e.currentTarget.value = ""; }} />
           </label>
           <button className="secondary-button" onClick={() => void rotate()} disabled={!photos[face] || busy}>Rotate 90°</button>
-          {photos[face] && <button className="secondary-button" onClick={() => { URL.revokeObjectURL(photos[face]!.url); setPhotos((items) => { const copy = { ...items }; delete copy[face]; return copy; }); }}>Remove</button>}
+          {photos[face] && <button className="secondary-button" onClick={() => { URL.revokeObjectURL(photos[face]!.url); setPhotos((items) => { const copy = { ...items }; delete copy[face]; return copy; }); setPreviewCube((items) => ({ ...items, [face]: Array(9).fill(CENTRES[face]) })); }}>Remove</button>}
         </div>
         {photos[face] && <div className="scanner-correction">
           <strong>Wrong colour? Tap a square above, then choose its real colour.</strong>
@@ -217,6 +234,19 @@ export default function PhotoScanner({
         {error && <p className="scanner-error" role="alert">{error}</p>}
         {busy && <p className="scanner-detected">Reading photo…</p>}
       </div>
+    </div>
+    <div className="scanner-live-cube">
+      <div className="scanner-live-cube-heading">
+        <div><span className="section-kicker">LIVE 3D REVIEW</span><h3>Check and edit your whole cube</h3></div>
+        <span>DRAG TO ROTATE · TAP TO PAINT</span>
+      </div>
+      {renderCube(previewCube, handle3dStickerClick, selectedColor)}
+      <div className="scanner-live-palette">
+        <strong>Paint colour</strong>
+        {PALETTE.map((p) => <button type="button" key={p.name} aria-label={`Select ${p.name}`} title={p.name} className={selectedColor === p.hex ? "active" : ""} style={{ background: p.hex }} onClick={() => setSelectedColor(p.hex)} />)}
+        <span>{PALETTE.find((p) => p.hex === selectedColor)?.name}</span>
+      </div>
+      <p className="scanner-detected">Every captured face appears here immediately. Changes made on this 3D cube also update the photo review and the cube imported into the manual builder.</p>
     </div>
     <div className="scanner-footer"><span>Photos stay on your device; CUBEX does not upload them.</span>
       <button className="primary-button scanner-import" onClick={apply} disabled={count !== 6 || busy}>Import 6 faces into builder →</button>
