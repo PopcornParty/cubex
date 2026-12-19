@@ -69,10 +69,14 @@ function CubeViewport({
   cube,
   onStickerClick,
   selectedColor,
+  animationMove,
+  animationKey,
 }: {
   cube: CubeState;
   onStickerClick: (hit: StickerHit) => void;
   selectedColor: string;
+  animationMove: string | null;
+  animationKey: number;
 }) {
   const mountRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<{
@@ -83,6 +87,7 @@ function CubeViewport({
     stickerMeshes: THREE.Mesh[];
     raycaster: THREE.Raycaster;
     pointer: THREE.Vector2;
+    animateMove: (move: string) => void;
   } | null>(null);
   const cubeRef = useRef(cube);
   const clickRef = useRef(onStickerClick);
@@ -122,7 +127,7 @@ function CubeViewport({
       color: "#090c11", roughness: 0.58, metalness: 0.08,
     });
     const stickerMeshes: THREE.Mesh[] = [];
-    const stickerMaterialByKey = new Map<string, THREE.MeshStandardMaterial>();
+    const cubieMeshes: Array<{ mesh: THREE.Mesh; x: number; y: number; z: number }> = [];
 
     const faces: Array<{
       face: Face; normal: THREE.Vector3; rotation: THREE.Euler;
@@ -141,6 +146,7 @@ function CubeViewport({
           const cubie = new THREE.Mesh(new THREE.BoxGeometry(0.97, 0.97, 0.97), darkMaterial);
           cubie.position.set(x, y, z);
           cubeGroup.add(cubie);
+          cubieMeshes.push({ mesh: cubie, x, y, z });
 
           for (const faceInfo of faces) {
             const { face, normal, rotation } = faceInfo;
@@ -187,6 +193,78 @@ function CubeViewport({
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
     let pointerDown: { x: number; y: number } | null = null;
+    let animationFrame = 0;
+    let activePivot: THREE.Group | null = null;
+    let activeArrow: THREE.ArrowHelper | null = null;
+    let activeLayer: typeof cubieMeshes = [];
+
+    const clearTurnAnimation = () => {
+      if (animationFrame) cancelAnimationFrame(animationFrame);
+      animationFrame = 0;
+      if (activePivot) {
+        for (const item of activeLayer) {
+          cubeGroup.attach(item.mesh);
+          item.mesh.position.set(item.x, item.y, item.z);
+          item.mesh.quaternion.identity();
+          item.mesh.scale.set(1, 1, 1);
+        }
+        cubeGroup.remove(activePivot);
+        activePivot = null;
+      }
+      if (activeArrow) {
+        activeArrow.line.geometry.dispose();
+        activeArrow.cone.geometry.dispose();
+        (activeArrow.line.material as THREE.Material).dispose();
+        (activeArrow.cone.material as THREE.Material).dispose();
+        cubeGroup.remove(activeArrow);
+        activeArrow = null;
+      }
+      activeLayer = [];
+    };
+
+    const animateMove = (move: string) => {
+      clearTurnAnimation();
+      const face = move[0] as Face;
+      const axisName = face === "R" || face === "L" ? "x" : face === "U" || face === "D" ? "y" : "z";
+      const layer = face === "R" || face === "U" || face === "F" ? 1 : -1;
+      const axis = new THREE.Vector3(
+        axisName === "x" ? 1 : 0,
+        axisName === "y" ? 1 : 0,
+        axisName === "z" ? 1 : 0,
+      );
+      const baseAngle = layer === 1 ? -Math.PI / 2 : Math.PI / 2;
+      const turns = move.endsWith("2") ? 2 : 1;
+      const sign = move.endsWith("'") ? -1 : 1;
+      const targetAngle = baseAngle * turns * sign;
+      activeLayer = cubieMeshes.filter((item) => Math.round(item[axisName]) === layer);
+      activePivot = new THREE.Group();
+      cubeGroup.add(activePivot);
+      for (const item of activeLayer) activePivot.attach(item.mesh);
+
+      const normal = axis.clone().multiplyScalar(layer);
+      const reference = Math.abs(normal.y) > 0.5
+        ? new THREE.Vector3(0, 0, 1)
+        : new THREE.Vector3(0, 1, 0);
+      const tangent = new THREE.Vector3().crossVectors(normal, reference)
+        .normalize().multiplyScalar(Math.sign(targetAngle));
+      const arrowOrigin = normal.clone().multiplyScalar(1.58).add(reference.clone().multiplyScalar(0.52));
+      activeArrow = new THREE.ArrowHelper(tangent, arrowOrigin, 0.72, 0x8fc5ff, 0.22, 0.13);
+      cubeGroup.add(activeArrow);
+
+      const pivot = activePivot;
+      let startedAt = 0;
+      const duration = 720;
+      const tick = (time: number) => {
+        if (!startedAt) startedAt = time;
+        const progress = Math.min((time - startedAt) / duration, 1);
+        const eased = 1 - Math.pow(1 - progress, 3);
+        const angle = targetAngle * eased;
+        pivot.rotation.set(axis.x * angle, axis.y * angle, axis.z * angle);
+        if (progress < 1) animationFrame = requestAnimationFrame(tick);
+        else clearTurnAnimation();
+      };
+      animationFrame = requestAnimationFrame(tick);
+    };
 
     const onPointerDown = (event: PointerEvent) => {
       pointerDown = { x: event.clientX, y: event.clientY };
@@ -225,10 +303,11 @@ function CubeViewport({
     });
     resizeObserver.observe(host);
 
-    sceneRef.current = { renderer, scene, camera, controls, stickerMeshes, raycaster, pointer };
+    sceneRef.current = { renderer, scene, camera, controls, stickerMeshes, raycaster, pointer, animateMove };
 
     return () => {
       cancelAnimationFrame(frame);
+      clearTurnAnimation();
       resizeObserver.disconnect();
       renderer.domElement.removeEventListener("pointerdown", onPointerDown);
       renderer.domElement.removeEventListener("pointerup", onPointerUp);
@@ -255,6 +334,10 @@ function CubeViewport({
       material.color.set(cube[face][index]);
     }
   }, [cube]);
+
+  useEffect(() => {
+    if (animationKey > 0 && animationMove) sceneRef.current?.animateMove(animationMove);
+  }, [animationKey, animationMove]);
 
   return <div className="cube-viewport" ref={mountRef} />;
 }
@@ -312,7 +395,12 @@ export default function App() {
   const [solving, setSolving] = useState(false);
   const [solution, setSolution] = useState<string[] | null>(null);
   const [solutionStep, setSolutionStep] = useState(0);
+  const [animationKey, setAnimationKey] = useState(0);
   const [solveError, setSolveError] = useState("");
+
+  useEffect(() => {
+    if (solution && solutionStep < solution.length) setAnimationKey((key) => key + 1);
+  }, [solution, solutionStep]);
 
   useEffect(() => {
     localStorage.setItem("cubex-phase1-cube", JSON.stringify(cube));
@@ -432,7 +520,13 @@ export default function App() {
             <div><span className="section-kicker">LIVE 3D VIEW</span><h2>Cube editor</h2></div>
             <span className="live-indicator"><i /> INTERACTIVE</span>
           </div>
-          <CubeViewport cube={cube} onStickerClick={handleStickerClick} selectedColor={selectedColor} />
+          <CubeViewport
+            cube={cube}
+            onStickerClick={handleStickerClick}
+            selectedColor={selectedColor}
+            animationMove={solution && solutionStep < solution.length ? solution[solutionStep] : null}
+            animationKey={animationKey}
+          />
           <div className="viewer-footer">
             <span><span className="mouse-icon">↔</span> DRAG TO ROTATE</span>
             <span><span className="mouse-icon">⌕</span> SCROLL TO ZOOM</span>
@@ -502,11 +596,12 @@ export default function App() {
                 <span className="step-counter">STEP {solutionStep + 1} OF {solution.length}</span>
                 <MoveVisual move={solution[solutionStep]} />
                 <strong>{explainMove(solution[solutionStep])}</strong>
-                <p>Keep the cube facing the same way. Turn only the highlighted face on your real cube.</p>
+                <p>Watch the 3D cube demonstrate this turn. Then copy it on your real cube, keeping the same front, top and right orientation.</p>
               </div> : <div className="all-done"><strong>🎉 That's every turn!</strong><p>Your cube should now be solved.</p></div>}
               <div className="step-actions">
                 <button className="secondary-button" onClick={() => setSolutionStep((step) => Math.max(step - 1, 0))} disabled={solutionStep === 0}>← Back</button>
                 <button className="secondary-button" onClick={() => setSolutionStep(0)} disabled={solutionStep === 0}>Restart</button>
+                <button className="secondary-button" onClick={() => setAnimationKey((key) => key + 1)}>Replay 3D turn</button>
                 <button className="primary-button step-next" onClick={() => setSolutionStep((step) => Math.min(step + 1, solution.length))} disabled={solutionStep >= solution.length}>
                   {solutionStep === solution.length - 1 ? "I've done it — finish" : "I've done this turn →"}
                 </button>
@@ -515,7 +610,7 @@ export default function App() {
                 <ol>{solution.map((move, index) => <li key={`${move}-${index}`}>{explainMove(move)}</li>)}</ol>
               </details>
             </> : <p>Your cube is already solved. No turns needed!</p>}
-            <p className="beginner-help"><strong>New to cube turns?</strong> Clockwise means the same direction as a clock's hands when you look directly at the face you're turning. Anticlockwise is the opposite. A half-turn means turn it twice (180°). Don't rotate the whole cube between steps.</p>
+            <p className="beginner-help"><strong>New to cube turns?</strong> Clockwise means the same direction as a clock's hands when you look directly at the face you're turning. Anticlockwise is the opposite. A half-turn means turn it twice (180°). Keep the cube in the same orientation throughout. CUBEX uses a fast two-phase solver: it finds a short solution, but cannot guarantee the mathematical fewest possible turns.</p>
           </div>}
           <button className="text-button" onClick={loadTestScramble}>Load legal test scramble</button>
         </aside>

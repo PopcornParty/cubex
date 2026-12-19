@@ -31,6 +31,24 @@ export function createTestScramble(): CubeFaces {
   ])) as CubeFaces;
 }
 
+function simplifyMoves(input: string[]): string[] {
+  const output: string[] = [];
+  const turns = (value: string) => value.endsWith("2") ? 2 : value.endsWith("'") ? 3 : 1;
+  for (const move of input) {
+    const previous = output[output.length - 1];
+    if (!previous || previous[0] !== move[0]) {
+      output.push(move);
+      continue;
+    }
+    const total = (turns(previous) + turns(move)) % 4;
+    output.pop();
+    if (total === 1) output.push(move[0]);
+    else if (total === 2) output.push(move[0] + "2");
+    else if (total === 3) output.push(move[0] + "'");
+  }
+  return output;
+}
+
 let solverReady: Promise<void> | null = null;
 
 function initialiseSolver(): Promise<void> {
@@ -90,7 +108,15 @@ export async function solveCube(faces: CubeFaces): Promise<SolveResult> {
     await initialiseSolver();
     const cube = Cube.fromString(facelets);
     const solution = cube.solve();
-    const moves = solution.trim() ? solution.trim().split(/\s+/) : [];
+    const rawMoves = solution.trim() ? solution.trim().split(/\s+/) : [];
+    const moves = simplifyMoves(rawMoves);
+
+    // Verify the exact sequence before presenting it as a solution.
+    const verification = Cube.fromString(facelets);
+    if (moves.length) verification.move(moves.join(" "));
+    if (verification.asString() !== new Cube().asString()) {
+      throw new Error("Solver returned a sequence that did not solve the input.");
+    }
     return { ok: true, moves, facelets };
   } catch {
     return {
