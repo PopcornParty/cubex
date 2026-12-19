@@ -15,6 +15,18 @@ const FACE_COLORS: Record<Face, string> = {
   U: "#f4f5f7", R: "#d94b43", F: "#36a66b",
   D: "#f2d34f", L: "#f08b32", B: "#397bd7",
 };
+
+const MOVE_FACE_NAMES: Record<string, string> = {
+  R: "right", L: "left", U: "top", D: "bottom", F: "front", B: "back",
+};
+
+function explainMove(move: string): string {
+  const face = MOVE_FACE_NAMES[move[0]];
+  const turn = move.endsWith("2") ? "half a turn (180°)" :
+    move.endsWith("'") ? "anticlockwise (one quarter-turn)" :
+    "clockwise (one quarter-turn)";
+  return `Turn the ${face} face ${turn}. Imagine you are looking straight at that face as you turn it.`;
+}
 const PALETTE = [
   { id: "white", name: "White", hex: "#f4f5f7" },
   { id: "yellow", name: "Yellow", hex: "#f2d34f" },
@@ -308,6 +320,7 @@ export default function App() {
   const [showHelp, setShowHelp] = useState(false);
   const [solving, setSolving] = useState(false);
   const [solution, setSolution] = useState<string[] | null>(null);
+  const [solutionStep, setSolutionStep] = useState(0);
   const [solveError, setSolveError] = useState("");
 
   useEffect(() => {
@@ -359,6 +372,7 @@ export default function App() {
     setSolving(false);
     if (result.ok) {
       setSolution(result.moves);
+      setSolutionStep(0);
       setToast(result.moves.length ? `Solution found · ${result.moves.length} moves` : "Your cube is already solved");
     } else {
       setSolveError(result.error);
@@ -379,6 +393,7 @@ export default function App() {
     const next = createTestScramble();
     applyCube(next);
     setSolution(null);
+    setSolutionStep(0);
     setSolveError("");
     setToast("Legal test scramble loaded — solve it to test the move sequence");
   };
@@ -501,9 +516,27 @@ export default function App() {
           </button>
           {solveError && <div className="solve-message solve-error" role="alert">{solveError}</div>}
           {solution && <div className="solution-panel" aria-live="polite">
-            <div className="solution-heading"><strong>{solution.length ? `Solution · ${solution.length} moves` : "Already solved"}</strong><span>STANDARD NOTATION</span></div>
-            {solution.length > 0 ? <div className="move-list">{solution.map((move, index) => <span className="move-chip" key={`${move}-${index}`}>{move}</span>)}</div> : <p>Your cube is already solved.</p>}
-            <p className="notation-help">R = right · L = left · U = up · D = down · F = front · B = back. ’ means counter-clockwise; 2 means a half-turn.</p>
+            <div className="solution-heading">
+              <strong>{solution.length ? `Your step-by-step solution · ${solution.length} turns` : "Already solved"}</strong>
+              <span>PLAIN ENGLISH</span>
+            </div>
+            {solution.length > 0 ? <>
+              {solutionStep < solution.length ? <div className="current-move">
+                <span className="step-counter">STEP {solutionStep + 1} OF {solution.length}</span>
+                <strong>{explainMove(solution[solutionStep])}</strong>
+                <p>Keep the cube facing the same way. Turn only the named face.</p>
+              </div> : <div className="all-done"><strong>🎉 That's every turn!</strong><p>Your cube should now be solved.</p></div>}
+              <div className="step-actions">
+                <button className="secondary-button" onClick={() => setSolutionStep(0)} disabled={solutionStep === 0}>Start again</button>
+                <button className="primary-button step-next" onClick={() => setSolutionStep((step) => Math.min(step + 1, solution.length))} disabled={solutionStep >= solution.length}>
+                  {solutionStep === solution.length - 1 ? "I've done it — finish" : "I've done this turn →"}
+                </button>
+              </div>
+              <details className="all-moves"><summary>Show all turns ({solution.length})</summary>
+                <ol>{solution.map((move, index) => <li key={`${move}-${index}`}>{explainMove(move)}</li>)}</ol>
+              </details>
+            </> : <p>Your cube is already solved. No turns needed!</p>}
+            <p className="beginner-help"><strong>New to cube turns?</strong> Clockwise means the same direction as a clock's hands when you look directly at the face you're turning. Anticlockwise is the opposite. A half-turn means turn it twice (180°). Don't rotate the whole cube between steps.</p>
           </div>}
           <button className="text-button" onClick={loadTestScramble}>Load legal test scramble</button>
         </aside>
