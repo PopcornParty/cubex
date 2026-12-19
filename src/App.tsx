@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { solveCube } from "./solver";
 
 type Face = "U" | "R" | "F" | "D" | "L" | "B";
 type CubeState = Record<Face, string[]>;
@@ -273,6 +274,9 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<"build" | "scan">("build");
   const [toast, setToast] = useState("Drag to rotate · Tap a sticker to edit");
   const [showHelp, setShowHelp] = useState(false);
+  const [solving, setSolving] = useState(false);
+  const [solution, setSolution] = useState<string[] | null>(null);
+  const [solveError, setSolveError] = useState("");
 
   useEffect(() => {
     localStorage.setItem("cubex-phase1-cube", JSON.stringify(cube));
@@ -314,6 +318,22 @@ export default function App() {
     setFuture((items) => items.slice(1));
   };
 
+  const runSolver = async () => {
+    setSolving(true);
+    setSolution(null);
+    setSolveError("");
+    setToast("Checking cube and preparing the solver…");
+    const result = await solveCube(cube);
+    setSolving(false);
+    if (result.ok) {
+      setSolution(result.moves);
+      setToast(result.moves.length ? `Solution found · ${result.moves.length} moves` : "Your cube is already solved");
+    } else {
+      setSolveError(result.error);
+      setToast("Cube needs checking");
+    }
+  };
+
   const reset = () => {
     if (changedCount === 0) {
       setToast("Cube is already in its solved state");
@@ -345,7 +365,7 @@ export default function App() {
           <span className="brand-tag">3D CUBE STUDIO</span>
         </a>
         <div className="top-actions">
-          <span className="phase-pill"><i /> PHASE 01</span>
+          <span className="phase-pill"><i /> SOLVER BETA</span>
           <button className="icon-button" onClick={() => setShowHelp((v) => !v)} aria-label="Help">?</button>
         </div>
       </header>
@@ -354,7 +374,7 @@ export default function App() {
         <div>
           <div className="eyebrow">YOUR CUBE, YOUR CONTROL</div>
           <h1>Build your <span>cube.</span></h1>
-          <p>Map every sticker in 3D. The solver comes next.</p>
+          <p>Build your cube, check its state, and get a move-by-move solution.</p>
         </div>
         <div className="mode-switch" role="tablist" aria-label="Cube input mode">
           <button className={activeTab === "build" ? "mode active" : "mode"} onClick={() => setActiveTab("build")} role="tab" aria-selected={activeTab === "build"}>
