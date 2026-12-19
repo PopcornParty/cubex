@@ -166,7 +166,7 @@ export default function PhotoScanner({
         <div className="scanner-instructions"><strong>{NAMES[face]}</strong><p>{GUIDES[face]}</p>
           <small>Fill the photo with just this square face. Keep the camera straight-on, use bright even light, and avoid glare.</small></div>
         {photos[face] ? <div className="scanner-photo-wrap">
-          <img src={photos[face]!.url} alt={NAMES[face] + " cube face"} />
+          <img src={photos[face]!.url} alt={NAMES[face] + " cube face"} style={{ transform: `rotate(${photos[face]!.rotation}deg)` }} />
           <div className="scanner-grid">{photos[face]!.colors.map((color, i) => <span key={i} style={{ background: color }} />)}</div>
         </div> : <div className="scanner-empty"><span>▦</span><strong>No photo yet</strong><small>Choose a photo or use your phone camera.</small></div>}
         <div className="scanner-actions">
