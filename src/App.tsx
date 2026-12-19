@@ -27,7 +27,7 @@ function explainMove(move: string): string {
   const turn = move.endsWith("2") ? "half a turn (180°)" :
     move.endsWith("'") ? "anticlockwise (one quarter-turn)" :
     "clockwise (one quarter-turn)";
-  return `Turn the ${face} face ${turn}. The centre colour identifies the face, even if the 3D preview is rotated.`;
+  return `Find the ${face} face. Turn it ${turn}, judging the direction while looking straight at that face from outside the cube. If you need to, rotate the whole real cube to look directly at that face. After the turn, restore WHITE on top, GREEN facing you and RED on your right before continuing.`;
 }
 const PALETTE = [
   { id: "white", name: "White", hex: "#f4f5f7" },
@@ -631,7 +631,7 @@ export default function App() {
               <span>PLAIN ENGLISH</span>
             </div>
             {solution.length > 0 && <div className="orientation-note">
-              <strong>Keep your real cube in this fixed position:</strong> WHITE centre on top, GREEN centre facing you, RED centre on your right. The centre colour is the face's name — rotating the on-screen preview does not change these instructions.
+              <strong>Use this reference position between every move:</strong> WHITE centre on top, GREEN centre facing you, RED centre on your right. To turn a face that is underneath or at the back, rotate the whole real cube until that face is directly facing you, make the turn while looking straight at it, then restore this reference position.
             </div>}
             {solution.length > 0 && solutionPreviewCube && <div className="solution-inline-viewer">
               <div className="solution-viewer-heading">
@@ -647,13 +647,13 @@ export default function App() {
                 editable={false}
                 className="cube-viewport solution-cube-viewport"
               />
-              <p className="solution-preview-help">This is a separate, read-only cube. It shows your starting arrangement and animates the current step. You can rotate it freely; follow the centre-colour name in each instruction on your real cube.</p>
+              <p className="solution-preview-help">This is a separate, read-only preview. It shows the state after your completed steps and animates the next move. Dragging only changes the camera view, not the move.</p>
             </div>}
             {solution.length > 0 ? <>
               {solutionStep < solution.length ? <div className="current-move">
                 <span className="step-counter">STEP {solutionStep + 1} OF {solution.length}</span>
                 <strong>{explainMove(solution[solutionStep])}</strong>
-                <p>Use the separate solution cube to watch the turn. On your real cube, find the face by its centre colour and keep WHITE on top, GREEN facing you and RED on your right.</p>
+                <p>The animation previews this exact move. On your real cube, follow the instruction above; restore WHITE top, GREEN front and RED right after each turn.</p>
               </div> : <div className="all-done"><strong>🎉 That's every turn!</strong><p>Your cube should now be solved.</p></div>}
               <div className="step-actions">
                 <button className="secondary-button" onClick={() => setSolutionStep((step) => Math.max(step - 1, 0))} disabled={solutionStep === 0}>← Back</button>
@@ -667,7 +667,7 @@ export default function App() {
                 <ol>{solution.map((move, index) => <li key={`${move}-${index}`}>{explainMove(move)}</li>)}</ol>
               </details>
             </> : <p>Your cube is already solved. No turns needed!</p>}
-            <p className="beginner-help"><strong>New to cube turns?</strong> Clockwise means the same direction as a clock's hands when you look directly at the face you're turning. Anticlockwise is the opposite. A half-turn means turn it twice (180°). Keep the cube in the same orientation throughout. CUBEX uses a fast two-phase solver: it finds a short solution, but cannot guarantee the mathematical fewest possible turns.</p>
+            <p className="beginner-help"><strong>How to read turns:</strong> Clockwise and anticlockwise are always judged while looking straight at the face being turned from outside the cube — not from your normal front viewpoint. You may rotate the whole cube to see a bottom or back face, but restore WHITE top, GREEN front and RED right before the next step. A half-turn is 180°. CUBEX uses a fast two-phase solver: it finds a short solution, but cannot guarantee the mathematical fewest possible turns.</p>
           </div>}
           <button className="text-button" onClick={loadTestScramble}>Load legal test scramble</button>
         </aside>
