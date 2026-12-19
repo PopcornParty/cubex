@@ -140,3 +140,64 @@ h1 span { color: #73b6ff; }
   .viewer-footer span { font-size: 6px; }
   .swatch-name { font-size: 9px; }
 }
+
+.primary-button:disabled {
+  opacity: .65;
+  cursor: progress;
+}
+
+.solve-message,
+.solution-panel {
+  margin-top: 14px;
+  padding: 14px;
+  border: 1px solid rgba(255,255,255,.1);
+  border-radius: 12px;
+  background: rgba(255,255,255,.035);
+  color: #e8edf5;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.solve-error {
+  border-color: rgba(239, 92, 92, .38);
+  color: #ffb3ae;
+}
+
+.solution-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.solution-heading span {
+  color: #8c9aab;
+  font-size: 9px;
+  letter-spacing: .12em;
+}
+
+.move-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.move-chip {
+  display: inline-flex;
+  min-width: 34px;
+  justify-content: center;
+  padding: 7px 9px;
+  border-radius: 7px;
+  background: #202b3a;
+  color: #fff;
+  font-weight: 700;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.notation-help {
+  margin: 12px 0 0;
+  color: #9aa8b8;
+  font-size: 11px;
+}
