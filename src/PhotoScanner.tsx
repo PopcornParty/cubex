@@ -77,11 +77,8 @@ function medianPatch(data: Uint8ClampedArray, width: number, height: number, cx:
     for (let x = left; x <= right; x += 1) {
       const offset = (y * width + x) * 4;
       const r = data[offset], g = data[offset + 1], b = data[offset + 2];
-      // Ignore clipped glare and deep shadows; they distort the median when a
-      // reflection or black sticker gap crosses the sampling patch.
-      const high = Math.max(r, g, b), low = Math.min(r, g, b);
-      if (high > 250 && low > 238) continue;
-      if (high < 12) continue;
+      // Keep the full patch: the median naturally rejects small glare spots,
+      // while preserving genuinely white stickers and dark sticker colours.
       channels[0].push(r);
       channels[1].push(g);
       channels[2].push(b);
@@ -134,7 +131,7 @@ function detectFaceCrop(bitmap: ImageBitmap): Crop {
 
   let best: { x: number; y: number; size: number; score: number } | null = null;
   const step = Math.max(8, Math.round(minSide * 0.035));
-  for (let ratio = 0.46; ratio <= 0.981; ratio += 0.04) {
+  for (let ratio = 0.28; ratio <= 0.981; ratio += 0.035) {
     const size = minSide * ratio;
     for (let y = 0; y + size <= height; y += step) {
       for (let x = 0; x + size <= width; x += step) {
