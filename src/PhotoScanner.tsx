@@ -3,7 +3,8 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 type Face = "U" | "R" | "F" | "D" | "L" | "B";
 type CubeState = Record<Face, string[]>;
 type Crop = { x: number; y: number; size: number };
-type FacePhoto = { url: string; file: File; colors: string[]; rotation: number; crop: Crop; zoom: number };
+type RGB = [number, number, number];
+type FacePhoto = { url: string; file: File; colors: string[]; samples: RGB[]; overrides: Record<number, string>; rotation: number; crop: Crop; zoom: number };
 
 const ORDER: Face[] = ["U", "R", "F", "D", "L", "B"];
 const NAMES: Record<Face, string> = {
@@ -46,27 +47,49 @@ function rgbToLab(r: number, g: number, b: number): [number, number, number] {
 
 const PALETTE_LAB = PALETTE.map((color) => rgbToLab(color.rgb[0], color.rgb[1], color.rgb[2]));
 
-function classify(r: number, g: number, b: number, correction: [number, number, number]): string {
-  const sample = rgbToLab(r, g, b);
-  sample[0] = Math.max(0, Math.min(100, sample[0] + correction[0]));
-  sample[1] += correction[1];
-  sample[2] += correction[2];
-  let bestIndex = 0;
-  let bestDistance = Infinity;
-  for (let i = 0; i < PALETTE_LAB.length; i++) {
-    const ref = PALETTE_LAB[i];
-    // Give chroma a little more influence: this helps keep red and orange apart,
-    // while the small L* adjustment makes exposure changes less destructive.
-    const distance =
-      (sample[0] - ref[0]) ** 2 * 0.82 +
-      (sample[1] - ref[1]) ** 2 * 1.12 +
-      (sample[2] - ref[2]) ** 2 * 1.12;
-    if (distance < bestDistance) {
-      bestDistance = distance;
-      bestIndex = i;
-    }
-  }
-  return PALETTE[bestIndex].hex;
+function deltaE2000(p: [number,number,number], q: [number,number,number]): number {
+  const [l1,a1,b1]=p,[l2,a2,b2]=q, c1=Math.hypot(a1,b1),c2=Math.hypot(a2,b2),mc=(c1+c2)/2;
+  const g=0.5*(1-Math.sqrt(mc**7/(mc**7+25**7))), ap1=(1+g)*a1,ap2=(1+g)*a2;
+  const cp1=Math.hypot(ap1,b1),cp2=Math.hypot(ap2,b2);
+  const hue=(a:number,b:number)=>{if(Math.abs(a)+Math.abs(b)<1e-12)return 0;const h=Math.atan2(b,a)*180/Math.PI;return h<0?h+360:h;};
+  const h1=hue(ap1,b1),h2=hue(ap2,b2),dl=l2-l1,dc=cp2-cp1;
+  let dh=h2-h1;if(cp1*cp2===0)dh=0;else if(dh>180)dh-=360;else if(dh< -180)dh+=360;
+  const dH=2*Math.sqrt(cp1*cp2)*Math.sin(dh*Math.PI/360), ml=(l1+l2)/2,mc2=(cp1+cp2)/2;
+  let mh=h1+h2;if(cp1*cp2!==0){if(Math.abs(h1-h2)<=180)mh/=2;else if(h1+h2<360)mh=(h1+h2+360)/2;else mh=(h1+h2-360)/2;}
+  const t=1-0.17*Math.cos((mh-30)*Math.PI/180)+0.24*Math.cos(2*mh*Math.PI/180)+0.32*Math.cos((3*mh+6)*Math.PI/180)-0.20*Math.cos((4*mh-63)*Math.PI/180);
+  const dt=30*Math.exp(-(((mh-275)/25)**2)),rc=2*Math.sqrt(mc2**7/(mc2**7+25**7));
+  const sl=1+0.015*(ml-50)**2/Math.sqrt(20+(ml-50)**2),sc=1+0.045*mc2,sh=1+0.015*mc2*t,rt=-Math.sin(2*dt*Math.PI/180)*rc;
+  const x=dl/sl,y=dc/sc,z=dH/sh;return Math.sqrt(x*x+y*y+z*z+rt*y*z);
+}
+const PALETTE_LAB = PALETTE.map((p) => rgbToLab(p.rgb[0],p.rgb[1],p.rgb[2]));
+type ColorTransform = { rows: number[][] };
+function solveLinearSystem(m:number[][],v:number[]):number[]|null {
+  const n=v.length,a=m.map((r,i)=>[...r,v[i]]);
+  for(let col=0;col<n;col++){let pivot=col;for(let row=col+1;row<n;row++)if(Math.abs(a[row][col])>Math.abs(a[pivot][col]))pivot=row;
+    if(Math.abs(a[pivot][col])<1e-10)return null;[a[col],a[pivot]]=[a[pivot],a[col]];
+    const d=a[col][col];for(let j=col;j<=n;j++)a[col][j]/=d;
+    for(let row=0;row<n;row++){if(row===col)continue;const k=a[row][col];for(let j=col;j<=n;j++)a[row][j]-=k*a[col][j];}}
+  return a.map(r=>r[n]);
+}
+function buildColorTransform(photos:Partial<Record<Face,FacePhoto>>):ColorTransform {
+  const anchors=ORDER.flatMap(face=>{const p=photos[face];if(!p?.samples?.[4])return[];const ref=PALETTE.find(x=>x.hex===CENTRES[face])!;
+    return[{x:p.samples[4].map(v=>v/255),y:ref.rgb.map(v=>v/255)}];});
+  if(anchors.length<3)return{rows:[[0,0,0,0],[0,0,0,0],[0,0,0,0]]};
+  const f=anchors.map(a=>[...a.x,1]),res=anchors.map(a=>a.y.map((v,i)=>v-a.x[i]));
+  const normal=Array.from({length:4},(_,i)=>Array.from({length:4},(_,j)=>f.reduce((s,r)=>s+r[i]*r[j],0)+(i===j?(i===3?0.025:0.09):0)));
+  return{rows:[0,1,2].map(ch=>solveLinearSystem(normal,Array.from({length:4},(_,i)=>f.reduce((s,r,k)=>s+r[i]*res[k][ch],0)))??[0,0,0,0])};
+}
+function calibrateRGB(rgb:RGB,t:ColorTransform):RGB {
+  const x=rgb.map(v=>v/255);
+  return[0,1,2].map(ch=>Math.round(Math.max(0,Math.min(255,(x[ch]+Math.max(-0.22,Math.min(0.22,t.rows[ch][0]*x[0]+t.rows[ch][1]*x[1]+t.rows[ch][2]*x[2]+t.rows[ch][3])))*255))) as RGB;
+}
+function classifyRGB(rgb:RGB):string {
+  const lab=rgbToLab(rgb[0],rgb[1],rgb[2]);let best=0,dist=Infinity;
+  for(let i=0;i<PALETTE_LAB.length;i++){const d=deltaE2000(lab,PALETTE_LAB[i]);if(d<dist){dist=d;best=i;}}
+  return PALETTE[best].hex;
+}
+function classifySamples(samples:RGB[],face:Face,t:ColorTransform,overrides:Record<number,string>={}):string[] {
+  return samples.map((sample,i)=>i===4?CENTRES[face]:overrides[i]??classifyRGB(calibrateRGB(sample,t)));
 }
 
 function medianPatch(data: Uint8ClampedArray, width: number, height: number, cx: number, cy: number, radius: number): [number, number, number] {
@@ -169,7 +192,7 @@ function detectFaceCrop(bitmap: ImageBitmap): Crop {
   };
 }
 
-async function readFace(file: File, face: Face, rotation: number, cropMode: number | null | Crop): Promise<{ url: string; colors: string[]; crop: Crop; zoom: number }> {
+async function readFace(file: File, face: Face, rotation: number, cropMode: number | null | Crop): Promise<{ url: string; colors: string[]; samples: RGB[]; crop: Crop; zoom: number }> {
   // Decode without applying EXIF orientation. The user controls rotation explicitly.
   let bitmap: ImageBitmap;
   try {
@@ -204,24 +227,8 @@ async function readFace(file: File, face: Face, rotation: number, cropMode: numb
       }
     }
 
-    // The centre colour is fixed by the CUBEX colour scheme. Use it as a local
-    // exposure reference so a dim or bright photo doesn't shift every sticker.
-    const centreLab = rgbToLab(samples[4][0], samples[4][1], samples[4][2]);
-    const expectedCentreLab = rgbToLab(
-      PALETTE.find((p) => p.hex === CENTRES[face])!.rgb[0],
-      PALETTE.find((p) => p.hex === CENTRES[face])!.rgb[1],
-      PALETTE.find((p) => p.hex === CENTRES[face])!.rgb[2],
-    );
-    // Calibrate each photo against its known centre sticker. This compensates for
-    // modest exposure and colour-cast changes without trusting the centre as a sample.
-    const correction: [number, number, number] = [
-      Math.max(-18, Math.min(18, expectedCentreLab[0] - centreLab[0])),
-      Math.max(-14, Math.min(14, expectedCentreLab[1] - centreLab[1])),
-      Math.max(-14, Math.min(14, expectedCentreLab[2] - centreLab[2])),
-    ];
-    const colors = samples.map((sample, index) =>
-      index === 4 ? CENTRES[face] : classify(sample[0], sample[1], sample[2], correction)
-    );
+    // The six known centre stickers are calibrated together after capture.
+    const colors = samples.map((sample, index) => index === 4 ? CENTRES[face] : classifyRGB(sample));
 
     const blob = await new Promise<Blob>((resolve, reject) =>
       canvas.toBlob((value) => value ? resolve(value) : reject(new Error("Could not prepare the photo preview.")), "image/jpeg", 0.92)
@@ -229,6 +236,7 @@ async function readFace(file: File, face: Face, rotation: number, cropMode: numb
     return {
       url: URL.createObjectURL(blob),
       colors,
+      samples,
       crop,
       zoom: crop.size / Math.min(bitmap.width, bitmap.height),
     };
@@ -259,6 +267,19 @@ export default function PhotoScanner({
     L: Array(9).fill(CENTRES.L), B: Array(9).fill(CENTRES.B),
   }));
   const count = useMemo(() => ORDER.filter((f) => photos[f]).length, [photos]);
+  const colorTransform = useMemo(() => buildColorTransform(photos), [photos]);
+  const recognizedColors = useMemo(() => {
+    const result: Partial<Record<Face,string[]>> = {};
+    for (const f of ORDER) { const p=photos[f]; if(p) result[f]=classifySamples(p.samples,f,colorTransform,p.overrides); }
+    return result;
+  },[photos,colorTransform]);
+  useEffect(() => {
+    setPreviewCube(current => {
+      let changed=false;const next={...current};
+      for(const f of ORDER){const colors=recognizedColors[f];if(colors&&colors.some((v,i)=>v!==current[f][i])){next[f]=colors;changed=true;}}
+      return changed?next:current;
+    });
+  },[recognizedColors]);
 
   useEffect(() => () => {
     for (const photo of Object.values(photosRef.current)) {
@@ -278,7 +299,7 @@ export default function PhotoScanner({
       if (existing?.url) URL.revokeObjectURL(existing.url);
       setPhotos((current) => ({
         ...current,
-        [targetFace]: { ...result, file, rotation: existing?.rotation ?? 0 },
+        [targetFace]: { ...result, file, rotation: existing?.rotation ?? 0, overrides: {} },
       }));
       setPreviewCube((current) => ({
         ...current,
@@ -302,7 +323,7 @@ export default function PhotoScanner({
       const rotation = (current.rotation + 90) % 360;
       const result = await readFace(current.file, targetFace, rotation, current.crop);
       URL.revokeObjectURL(current.url);
-      setPhotos((items) => ({ ...items, [targetFace]: { ...result, file: current.file, rotation } }));
+      setPhotos((items) => ({ ...items, [targetFace]: { ...result, file: current.file, rotation, overrides: current.overrides } }));
       setPreviewCube((items) => ({
         ...items,
         [targetFace]: result.colors.map((color, index) => index === 4 ? CENTRES[targetFace] : color),
@@ -324,7 +345,7 @@ export default function PhotoScanner({
     try {
       const result = await readFace(current.file, targetFace, current.rotation, value);
       URL.revokeObjectURL(current.url);
-      setPhotos((items) => ({ ...items, [targetFace]: { ...result, file: current.file, rotation: current.rotation } }));
+      setPhotos((items) => ({ ...items, [targetFace]: { ...result, file: current.file, rotation: current.rotation, overrides: current.overrides } }));
       setPreviewCube((items) => ({
         ...items,
         [targetFace]: result.colors.map((color, index) => index === 4 ? CENTRES[targetFace] : color),
@@ -362,7 +383,7 @@ export default function PhotoScanner({
     if (selectedSticker === null || !photos[face]) return;
     setPhotos((current) => ({
       ...current,
-      [face]: { ...current[face]!, colors: current[face]!.colors.map((c, i) => i === selectedSticker ? color : c) }
+      [face]: { ...current[face]!, overrides: { ...current[face]!.overrides, [selectedSticker]: color }, colors: current[face]!.colors.map((c, i) => i === selectedSticker ? color : c) }
     }));
     setPreviewCube((current) => ({ ...current, [face]: current[face].map((c, i) => i === selectedSticker ? color : c) }));
     setSelectedSticker(null);
@@ -373,13 +394,15 @@ export default function PhotoScanner({
     setPreviewCube((current) => ({ ...current, [hitFace]: current[hitFace].map((c, i) => i === index ? selectedColor : c) }));
     setPhotos((current) => current[hitFace] ? ({
       ...current,
-      [hitFace]: { ...current[hitFace]!, colors: current[hitFace]!.colors.map((c, i) => i === index ? selectedColor : c) }
+      [hitFace]: { ...current[hitFace]!, overrides: { ...current[hitFace]!.overrides, [index]: selectedColor }, colors: current[hitFace]!.colors.map((c, i) => i === index ? selectedColor : c) }
     }) : current);
   };
 
   const apply = () => {
     if (count !== 6) return;
-    onApply(previewCube);
+    const finalCube = { ...previewCube };
+    for (const f of ORDER) if (recognizedColors[f]) finalCube[f] = recognizedColors[f]!;
+    onApply(finalCube);
   };
 
   return <section className="photo-scanner">
@@ -401,7 +424,7 @@ export default function PhotoScanner({
           <small>Fill the photo with just this square face. Keep the camera straight-on, use bright even light, and avoid glare.</small></div>
         {photos[face] ? <div className="scanner-photo-wrap">
           <img src={photos[face]!.url} alt={NAMES[face] + " cube face"} />
-          <div className="scanner-grid">{photos[face]!.colors.map((color, i) => <button type="button" aria-label={`Sticker ${i+1}: ${color}. Tap to correct`} key={i} style={{ background: color, outline: selectedSticker === i ? "3px solid #fff" : "none" }} onClick={() => setSelectedSticker(i)} />)}</div>
+          <div className="scanner-grid">{(recognizedColors[face] ?? photos[face]!.colors).map((color, i) => <button type="button" aria-label={`Sticker ${i+1}: ${color}. Tap to correct`} key={i} style={{ background: color, outline: selectedSticker === i ? "3px solid #fff" : "none" }} onClick={() => setSelectedSticker(i)} />)}</div>
         </div> : <div className="scanner-empty"><span>▦</span><strong>No photo yet</strong><small>Choose a photo or use your phone camera.</small></div>}
         <div className="scanner-actions">
           <label className="secondary-button upload-photo">📷 {photos[face] ? "Replace photo" : "Take / choose photo"}
