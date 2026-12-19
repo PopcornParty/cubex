@@ -455,9 +455,15 @@ export default function App() {
             <button className="secondary-button" onClick={redo} disabled={!future.length}>↷ Redo</button>
             <button className="secondary-button reset-button" onClick={reset}>Reset</button>
           </div>
-          <button className="primary-button" onClick={() => setToast("Solver is being built in Phase 2")}>
-            <span>Continue to solver</span><span>→</span>
+          <button className="primary-button" onClick={runSolver} disabled={solving}>
+            <span>{solving ? "Preparing solver…" : "Solve this cube"}</span><span>→</span>
           </button>
+          {solveError && <div className="solve-message solve-error" role="alert">{solveError}</div>}
+          {solution && <div className="solution-panel" aria-live="polite">
+            <div className="solution-heading"><strong>{solution.length ? `Solution · ${solution.length} moves` : "Already solved"}</strong><span>STANDARD NOTATION</span></div>
+            {solution.length > 0 ? <div className="move-list">{solution.map((move, index) => <span className="move-chip" key={`${move}-${index}`}>{move}</span>)}</div> : <p>Your cube is already solved.</p>}
+            <p className="notation-help">R = right · L = left · U = up · D = down · F = front · B = back. ’ means counter-clockwise; 2 means a half-turn.</p>
+          </div>}
           <button className="text-button" onClick={scramblePreview}>Load random colour demo</button>
         </aside>
       </section>
