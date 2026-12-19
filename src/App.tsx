@@ -126,6 +126,9 @@ function CubeViewport({
     scene.add(rimLight);
 
     const cubeGroup = new THREE.Group();
+    // Lift the model slightly in compact viewports so the cube sits higher
+    // in the available mobile canvas, leaving less dead space underneath.
+    if (host.clientWidth <= 700) cubeGroup.position.y = 0.2;
     scene.add(cubeGroup);
     const darkMaterial = new THREE.MeshStandardMaterial({
       color: "#090c11", roughness: 0.58, metalness: 0.08,
@@ -197,7 +200,7 @@ function CubeViewport({
     let pointerDown: { x: number; y: number } | null = null;
     let animationFrame = 0;
     let activePivot: THREE.Group | null = null;
-    let activeArrow: THREE.ArrowHelper | null = null;
+    let activeArrow: THREE.Group | null = null;
     let activeLayer: typeof cubieMeshes = [];
 
     const clearTurnAnimation = () => {
@@ -214,10 +217,13 @@ function CubeViewport({
         activePivot = null;
       }
       if (activeArrow) {
-        activeArrow.line.geometry.dispose();
-        activeArrow.cone.geometry.dispose();
-        (activeArrow.line.material as THREE.Material).dispose();
-        (activeArrow.cone.material as THREE.Material).dispose();
+        activeArrow.traverse((object) => {
+          if (object instanceof THREE.Mesh) {
+            object.geometry.dispose();
+            const materials = Array.isArray(object.material) ? object.material : [object.material];
+            materials.forEach((material) => material.dispose());
+          }
+        });
         cubeGroup.remove(activeArrow);
         activeArrow = null;
       }
@@ -251,8 +257,41 @@ function CubeViewport({
       // of whether that normal points along +X/+Y/+Z or -X/-Y/-Z.
       const tangent = new THREE.Vector3().crossVectors(normal, reference)
         .normalize().multiplyScalar(move.endsWith("'") ? 1 : -1);
-      const arrowOrigin = normal.clone().multiplyScalar(1.58).add(reference.clone().multiplyScalar(0.52));
-      activeArrow = new THREE.ArrowHelper(tangent, arrowOrigin, 0.72, 0x8fc5ff, 0.22, 0.13);
+      // A curved directional arrow reads more clearly than a straight
+      // ArrowHelper: it shows the quarter-turn path around the face.
+      activeArrow = new THREE.Group();
+      const arrowCentre = normal.clone().multiplyScalar(1.57);
+      const arrowRadius = 0.58;
+      const arcPoints: THREE.Vector3[] = [];
+      const arcSteps = 36;
+      for (let i = 0; i <= arcSteps; i++) {
+        const angle = -0.98 + (1.96 * i / arcSteps);
+        arcPoints.push(
+          arrowCentre.clone()
+            .add(reference.clone().multiplyScalar(Math.cos(angle) * arrowRadius))
+            .add(tangent.clone().multiplyScalar(Math.sin(angle) * arrowRadius))
+        );
+      }
+      const arc = new THREE.CatmullRomCurve3(arcPoints);
+      const glow = new THREE.Mesh(
+        new THREE.TubeGeometry(arc, 48, 0.075, 8, false),
+        new THREE.MeshBasicMaterial({ color: 0x238dff, transparent: true, opacity: 0.22, depthTest: false })
+      );
+      const shaft = new THREE.Mesh(
+        new THREE.TubeGeometry(arc, 48, 0.027, 8, false),
+        new THREE.MeshBasicMaterial({ color: 0xb9e4ff, depthTest: false })
+      );
+      const tipDirection = arc.getTangent(1).normalize();
+      const tip = new THREE.Mesh(
+        new THREE.ConeGeometry(0.105, 0.25, 20),
+        new THREE.MeshBasicMaterial({ color: 0x8fcaff, depthTest: false })
+      );
+      tip.position.copy(arc.getPoint(1)).add(tipDirection.clone().multiplyScalar(0.055));
+      tip.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), tipDirection);
+      glow.renderOrder = 20;
+      shaft.renderOrder = 21;
+      tip.renderOrder = 22;
+      activeArrow.add(glow, shaft, tip);
       cubeGroup.add(activeArrow);
 
       const pivot = activePivot;
