@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { createTestScramble, cubeStateAfterMoves, solveCube } from "./solver";
@@ -562,7 +562,13 @@ export default function App() {
       )}
 
       {activeTab === "scan" ? (
-        <PhotoScanner onApply={(scanned) => { applyCube(scanned); setActiveTab("build"); setToast("Six face photos imported. Check the colours before solving."); }} onCancel={() => setActiveTab("build")} />
+        <PhotoScanner
+          onApply={(scanned) => { applyCube(scanned); setActiveTab("build"); setToast("Six face photos imported. Check the colours before solving."); }}
+          onCancel={() => setActiveTab("build")}
+          renderCube={(scanCube, onStickerClick, scanSelectedColor) => (
+            <CubeViewport cube={scanCube} onStickerClick={onStickerClick} selectedColor={scanSelectedColor} animationMove={null} animationKey={0} className="cube-viewport scanner-cube-viewport" />
+          )}
+        />
       ) : <section className="workspace">
         <div className="viewer-panel">
           <div className="panel-heading">
