@@ -660,7 +660,7 @@ export default function App() {
                 <button className="secondary-button" onClick={() => setSolutionStep(0)} disabled={solutionStep === 0}>Restart</button>
                 <button className="secondary-button" onClick={() => setAnimationKey((key) => key + 1)}>Replay 3D turn</button>
                 <button className="primary-button step-next" onClick={() => setSolutionStep((step) => Math.min(step + 1, solution.length))} disabled={solutionStep >= solution.length}>
-                  {solutionStep === solution.length - 1 ? "I've done it — finish" : "I've done this turn →"}
+                  {solutionStep === solution.length - 1 ? "Done — finish solution" : "Done — show next move →"}
                 </button>
               </div>
               <details className="all-moves"><summary>Show all turns ({solution.length})</summary>
