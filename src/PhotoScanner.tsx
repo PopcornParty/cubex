@@ -81,7 +81,11 @@ function buildColorTransform(photos:Partial<Record<Face,FacePhoto>>):ColorTransf
 }
 function calibrateRGB(rgb:RGB,t:ColorTransform):RGB {
   const x=rgb.map(v=>v/255);
-  return[0,1,2].map(ch=>Math.round(Math.max(0,Math.min(255,(x[ch]+Math.max(-0.22,Math.min(0.22,t.rows[ch][0]*x[0]+t.rows[ch][1]*x[1]+t.rows[ch][2]*x[2]+t.rows[ch][3])))*255))) as RGB;
+  const corrected = [0,1,2].map(ch => {
+    const adjustment = t.rows[ch][0]*x[0] + t.rows[ch][1]*x[1] + t.rows[ch][2]*x[2] + t.rows[ch][3];
+    return Math.round(Math.max(0,Math.min(255,(x[ch]+Math.max(-0.22,Math.min(0.22,adjustment)))*255)));
+  });
+  return corrected as RGB;
 }
 function classifyRGB(rgb:RGB, lightnessOffset=0):string {
   const lab=rgbToLab(rgb[0],rgb[1],rgb[2]);
