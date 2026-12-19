@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 type Face = "U" | "R" | "F" | "D" | "L" | "B";
 type CubeState = Record<Face, string[]>;
-type FacePhoto = { url: string; file: File; colors: string[]; rotation: number };
+type Crop = { x: number; y: number; size: number };
+type FacePhoto = { url: string; file: File; colors: string[]; rotation: number; crop: Crop; zoom: number };
 
 const ORDER: Face[] = ["U", "R", "F", "D", "L", "B"];
 const NAMES: Record<Face, string> = {
@@ -31,7 +32,10 @@ const GUIDES: Record<Face, string> = {
 };
 
 function rgbToLab(r: number, g: number, b: number): [number, number, number] {
-  const linear = [r, g, b].map((v) => { const s = v / 255; return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; });
+  const linear = [r, g, b].map((v) => {
+    const s = v / 255;
+    return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  });
   const x = (linear[0]*0.4124564 + linear[1]*0.3575761 + linear[2]*0.1804375) / 0.95047;
   const y = linear[0]*0.2126729 + linear[1]*0.7151522 + linear[2]*0.072175;
   const z = (linear[0]*0.0193339 + linear[1]*0.119192 + linear[2]*0.9503041) / 1.08883;
@@ -39,21 +43,135 @@ function rgbToLab(r: number, g: number, b: number): [number, number, number] {
   const fx=f(x), fy=f(y), fz=f(z);
   return [116*fy-16, 500*(fx-fy), 200*(fy-fz)];
 }
+
 const PALETTE_LAB = PALETTE.map((color) => rgbToLab(color.rgb[0], color.rgb[1], color.rgb[2]));
-function classify(r: number, g: number, b: number): string {
-  const sample = rgbToLab(r,g,b);
-  let bestIndex=0, bestDistance=Infinity;
-  for (let i=0;i<PALETTE_LAB.length;i++) {
-    const ref=PALETTE_LAB[i];
-    const distance=(sample[0]-ref[0])**2+(sample[1]-ref[1])**2+(sample[2]-ref[2])**2;
-    if(distance<bestDistance){bestDistance=distance;bestIndex=i;}
+
+function classify(r: number, g: number, b: number, lightnessOffset: number): string {
+  const sample = rgbToLab(r, g, b);
+  sample[0] = Math.max(0, Math.min(100, sample[0] + lightnessOffset));
+  let bestIndex = 0;
+  let bestDistance = Infinity;
+  for (let i = 0; i < PALETTE_LAB.length; i++) {
+    const ref = PALETTE_LAB[i];
+    // Give chroma a little more influence: this helps keep red and orange apart,
+    // while the small L* adjustment makes exposure changes less destructive.
+    const distance =
+      (sample[0] - ref[0]) ** 2 * 0.82 +
+      (sample[1] - ref[1]) ** 2 * 1.12 +
+      (sample[2] - ref[2]) ** 2 * 1.12;
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      bestIndex = i;
+    }
   }
   return PALETTE[bestIndex].hex;
 }
 
-async function readFace(file: File, face: Face, rotation: number, cropScale: number): Promise<{ url: string; colors: string[] }> {
-  // Decode without applying the photo's EXIF orientation. The scanner must never
-  // silently rotate a face; only the user's Rotate 90° control may do that.
+function medianPatch(data: Uint8ClampedArray, width: number, height: number, cx: number, cy: number, radius: number): [number, number, number] {
+  const channels: number[][] = [[], [], []];
+  const left = Math.max(0, Math.floor(cx - radius));
+  const right = Math.min(width - 1, Math.ceil(cx + radius));
+  const top = Math.max(0, Math.floor(cy - radius));
+  const bottom = Math.min(height - 1, Math.ceil(cy + radius));
+  for (let y = top; y <= bottom; y += 1) {
+    for (let x = left; x <= right; x += 1) {
+      const offset = (y * width + x) * 4;
+      const r = data[offset], g = data[offset + 1], b = data[offset + 2];
+      // Ignore clipped glare and deep shadows; they distort the median when a
+      // reflection or black sticker gap crosses the sampling patch.
+      const high = Math.max(r, g, b), low = Math.min(r, g, b);
+      if (high > 250 && low > 238) continue;
+      if (high < 12) continue;
+      channels[0].push(r);
+      channels[1].push(g);
+      channels[2].push(b);
+    }
+  }
+  if (!channels[0].length) return [128, 128, 128];
+  return channels.map((values) => {
+    values.sort((a, b) => a - b);
+    return values[Math.floor(values.length / 2)];
+  }) as [number, number, number];
+}
+
+function detectFaceCrop(bitmap: ImageBitmap): Crop {
+  // Work on a small copy so the search stays fast on phones, even for 12 MP photos.
+  const scale = Math.min(1, 420 / Math.max(bitmap.width, bitmap.height));
+  const width = Math.max(1, Math.round(bitmap.width * scale));
+  const height = Math.max(1, Math.round(bitmap.height * scale));
+  const probe = document.createElement("canvas");
+  probe.width = width;
+  probe.height = height;
+  const probeContext = probe.getContext("2d", { willReadFrequently: true });
+  if (!probeContext) {
+    const size = Math.min(bitmap.width, bitmap.height) * 0.78;
+    return { x: (bitmap.width - size) / 2, y: (bitmap.height - size) / 2, size };
+  }
+  probeContext.drawImage(bitmap, 0, 0, width, height);
+  const pixels = probeContext.getImageData(0, 0, width, height).data;
+  const minSide = Math.min(width, height);
+
+  const edge = (ax: number, ay: number, bx: number, by: number) => {
+    const x1 = Math.max(0, Math.min(width - 1, Math.round(ax)));
+    const y1 = Math.max(0, Math.min(height - 1, Math.round(ay)));
+    const x2 = Math.max(0, Math.min(width - 1, Math.round(bx)));
+    const y2 = Math.max(0, Math.min(height - 1, Math.round(by)));
+    const a = (y1 * width + x1) * 4;
+    const b = (y2 * width + x2) * 4;
+    return Math.hypot(pixels[a] - pixels[b], pixels[a + 1] - pixels[b + 1], pixels[a + 2] - pixels[b + 2]);
+  };
+
+  const lineScore = (x: number, y: number, size: number, vertical: boolean) => {
+    let total = 0, samples = 0;
+    const start = 0.08, end = 0.92;
+    for (let t = start; t <= end; t += 0.035) {
+      if (vertical) total += edge(x - 2, y + size * t, x + 2, y + size * t);
+      else total += edge(x + size * t, y - 2, x + size * t, y + 2);
+      samples++;
+    }
+    return samples ? total / samples : 0;
+  };
+
+  let best: { x: number; y: number; size: number; score: number } | null = null;
+  const step = Math.max(8, Math.round(minSide * 0.035));
+  for (let ratio = 0.46; ratio <= 0.981; ratio += 0.04) {
+    const size = minSide * ratio;
+    for (let y = 0; y + size <= height; y += step) {
+      for (let x = 0; x + size <= width; x += step) {
+        const outer = (
+          lineScore(x, y, size, true) +
+          lineScore(x + size, y, size, true) +
+          lineScore(x, y, size, false) +
+          lineScore(x, y + size, size, false)
+        ) / 4;
+        const inner = (
+          lineScore(x + size / 3, y, size, true) +
+          lineScore(x + size * 2 / 3, y, size, true) +
+          lineScore(x, y + size / 3, size, false) +
+          lineScore(x, y + size * 2 / 3, size, false)
+        ) / 4;
+        const centrePenalty = Math.hypot((x + size / 2 - width / 2) / width, (y + size / 2 - height / 2) / height);
+        const score = outer * 0.48 + inner * 0.52 + ratio * 5 - centrePenalty * 5;
+        if (!best || score > best.score) best = { x, y, size, score };
+      }
+    }
+  }
+
+  // A low edge score means there was no convincing square grid. Use a sensible
+  // central crop instead of confidently zooming into an unrelated object.
+  if (!best || best.score < 17) {
+    const size = minSide * 0.78;
+    return { x: (bitmap.width - size) / 2, y: (bitmap.height - size) / 2, size };
+  }
+  return {
+    x: best.x / scale,
+    y: best.y / scale,
+    size: best.size / scale,
+  };
+}
+
+async function readFace(file: File, face: Face, rotation: number, cropMode: number | null | Crop): Promise<{ url: string; colors: string[]; crop: Crop; zoom: number }> {
+  // Decode without applying EXIF orientation. The user controls rotation explicitly.
   let bitmap: ImageBitmap;
   try {
     bitmap = await createImageBitmap(file, { imageOrientation: "none" });
@@ -61,41 +179,54 @@ async function readFace(file: File, face: Face, rotation: number, cropScale: num
     bitmap = await createImageBitmap(file);
   }
   try {
+    const crop = typeof cropMode === "number"
+      ? (() => {
+          const size = Math.min(bitmap.width, bitmap.height) * cropMode;
+          return { x: (bitmap.width - size) / 2, y: (bitmap.height - size) / 2, size };
+        })()
+      : cropMode ?? detectFaceCrop(bitmap);
     const canvas = document.createElement("canvas");
-    canvas.width = 360; canvas.height = 360;
+    canvas.width = 360;
+    canvas.height = 360;
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
     if (!ctx) throw new Error("This browser could not read the photo.");
-    const side = Math.min(bitmap.width, bitmap.height) * cropScale;
-    const sx = (bitmap.width - side) / 2;
-    const sy = (bitmap.height - side) / 2;
     ctx.save();
     ctx.translate(180, 180);
     ctx.rotate(rotation * Math.PI / 180);
-    ctx.drawImage(bitmap, sx, sy, side, side, -180, -180, 360, 360);
+    ctx.drawImage(bitmap, crop.x, crop.y, crop.size, crop.size, -180, -180, 360, 360);
     ctx.restore();
-    const colors: string[] = [];
+
+    const image = ctx.getImageData(0, 0, 360, 360);
+    const samples: [number, number, number][] = [];
     for (let row = 0; row < 3; row++) {
       for (let col = 0; col < 3; col++) {
-        const values: number[][] = [];
-        const cx = Math.round((col + 0.5) * 120);
-        const cy = Math.round((row + 0.5) * 120);
-        for (let y = cy - 7; y <= cy + 7; y++) {
-          for (let x = cx - 7; x <= cx + 7; x++) {
-            const pixel = ctx.getImageData(x, y, 1, 1).data;
-            values.push([pixel[0], pixel[1], pixel[2]]);
-          }
-        }
-        const median = [0,1,2].map((channel) => {
-          const sorted = values.map((v) => v[channel]).sort((a,b) => a-b);
-          return sorted[Math.floor(sorted.length / 2)];
-        });
-        colors.push(row === 1 && col === 1 ? CENTRES[face] : classify(median[0], median[1], median[2]));
+        // Sample the sticker's central 32%, away from the dark gaps and bevels.
+        samples.push(medianPatch(image.data, 360, 360, col * 120 + 60, row * 120 + 60, 19));
       }
     }
+
+    // The centre colour is fixed by the CUBEX colour scheme. Use it as a local
+    // exposure reference so a dim or bright photo doesn't shift every sticker.
+    const centreLab = rgbToLab(samples[4][0], samples[4][1], samples[4][2]);
+    const expectedCentreLab = rgbToLab(
+      PALETTE.find((p) => p.hex === CENTRES[face])!.rgb[0],
+      PALETTE.find((p) => p.hex === CENTRES[face])!.rgb[1],
+      PALETTE.find((p) => p.hex === CENTRES[face])!.rgb[2],
+    );
+    const lightnessOffset = Math.max(-18, Math.min(18, expectedCentreLab[0] - centreLab[0]));
+    const colors = samples.map((sample, index) =>
+      index === 4 ? CENTRES[face] : classify(sample[0], sample[1], sample[2], lightnessOffset)
+    );
+
     const blob = await new Promise<Blob>((resolve, reject) =>
       canvas.toBlob((value) => value ? resolve(value) : reject(new Error("Could not prepare the photo preview.")), "image/jpeg", 0.92)
     );
-    return { url: URL.createObjectURL(blob), colors };
+    return {
+      url: URL.createObjectURL(blob),
+      colors,
+      crop,
+      zoom: crop.size / Math.min(bitmap.width, bitmap.height),
+    };
   } finally {
     bitmap.close();
   }
@@ -109,6 +240,8 @@ export default function PhotoScanner({
   renderCube: (cube: CubeState, onStickerClick: (hit: { face: Face; index: number }) => void, selectedColor: string) => ReactNode;
 }) {
   const [photos, setPhotos] = useState<Partial<Record<Face, FacePhoto>>>({});
+  const photosRef = useRef(photos);
+  photosRef.current = photos;
   const [face, setFace] = useState<Face>("F");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -123,7 +256,7 @@ export default function PhotoScanner({
   const count = useMemo(() => ORDER.filter((f) => photos[f]).length, [photos]);
 
   useEffect(() => () => {
-    for (const photo of Object.values(photos)) {
+    for (const photo of Object.values(photosRef.current)) {
       if (photo?.url) URL.revokeObjectURL(photo.url);
     }
   }, []);
@@ -131,54 +264,93 @@ export default function PhotoScanner({
   const addPhoto = async (file?: File) => {
     if (!file) return;
     if (!file.type.startsWith("image/")) { setError("Choose an image file."); return; }
-    setBusy(true); setError("");
+    const targetFace = face;
+    setBusy(true);
+    setError("");
     try {
-      const existing = photos[face];
-      const result = await readFace(file, face, existing?.rotation ?? 0, cropScale);
+      const existing = photos[targetFace];
+      const result = await readFace(file, targetFace, existing?.rotation ?? 0, null);
       if (existing?.url) URL.revokeObjectURL(existing.url);
-      setPhotos((current) => ({ ...current, [face]: { ...result, file, rotation: existing?.rotation ?? 0 } }));
-      setPreviewCube((current) => ({ ...current, [face]: result.colors.map((color, index) => index === 4 ? CENTRES[face] : color) }));
+      setPhotos((current) => ({
+        ...current,
+        [targetFace]: { ...result, file, rotation: existing?.rotation ?? 0 },
+      }));
+      setPreviewCube((current) => ({
+        ...current,
+        [targetFace]: result.colors.map((color, index) => index === 4 ? CENTRES[targetFace] : color),
+      }));
+      setCropScale(result.zoom);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not read that photo.");
-    } finally { setBusy(false); }
+    } finally {
+      setBusy(false);
+    }
   };
 
   const rotate = async () => {
-    const current = photos[face];
-    if (!current) return;
+    const targetFace = face;
+    const current = photos[targetFace];
+    if (!current || busy) return;
     setBusy(true);
+    setError("");
     try {
       const rotation = (current.rotation + 90) % 360;
-      const result = await readFace(current.file, face, rotation, cropScale);
+      const result = await readFace(current.file, targetFace, rotation, current.crop);
       URL.revokeObjectURL(current.url);
-      setPhotos((items) => ({ ...items, [face]: { ...result, file: current.file, rotation } }));
-      setPreviewCube((items) => ({ ...items, [face]: result.colors.map((color, index) => index === 4 ? CENTRES[face] : color) }));
+      setPhotos((items) => ({ ...items, [targetFace]: { ...result, file: current.file, rotation } }));
+      setPreviewCube((items) => ({
+        ...items,
+        [targetFace]: result.colors.map((color, index) => index === 4 ? CENTRES[targetFace] : color),
+      }));
     } catch {
       setError("Couldn't rotate that photo. Please upload it again.");
-    } finally { setBusy(false); }
+    } finally {
+      setBusy(false);
+    }
   };
 
   const updateCropScale = async (value: number) => {
+    const targetFace = face;
+    const current = photos[targetFace];
     setCropScale(value);
-    setBusy(true); setError("");
+    if (!current || busy) return;
+    setBusy(true);
+    setError("");
     try {
-      const updated: Partial<Record<Face, FacePhoto>> = { ...photos };
-      for (const f of ORDER) {
-        const current = photos[f];
-        if (!current) continue;
-        const result = await readFace(current.file, f, current.rotation, value);
-        URL.revokeObjectURL(current.url);
-        updated[f] = { ...result, file: current.file, rotation: current.rotation };
-      }
-      setPhotos(updated);
-      setPreviewCube((currentCube) => {
-        const next = { ...currentCube };
-        for (const f of ORDER) if (updated[f]) next[f] = updated[f]!.colors.map((color, index) => index === 4 ? CENTRES[f] : color);
-        return next;
-      });
+      const result = await readFace(current.file, targetFace, current.rotation, value);
+      URL.revokeObjectURL(current.url);
+      setPhotos((items) => ({ ...items, [targetFace]: { ...result, file: current.file, rotation: current.rotation } }));
+      setPreviewCube((items) => ({
+        ...items,
+        [targetFace]: result.colors.map((color, index) => index === 4 ? CENTRES[targetFace] : color),
+      }));
     } catch {
-      setError("Couldn't re-read the photos with that framing. Please try again.");
-    } finally { setBusy(false); }
+      setError("Couldn't adjust the framing. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const autoZoom = async () => {
+    const targetFace = face;
+    const current = photos[targetFace];
+    if (!current || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const result = await readFace(current.file, targetFace, current.rotation, null);
+      URL.revokeObjectURL(current.url);
+      setPhotos((items) => ({ ...items, [targetFace]: { ...result, file: current.file, rotation: current.rotation } }));
+      setPreviewCube((items) => ({
+        ...items,
+        [targetFace]: result.colors.map((color, index) => index === 4 ? CENTRES[targetFace] : color),
+      }));
+      setCropScale(result.zoom);
+    } catch {
+      setError("Couldn't detect the cube face. Try adjusting the framing slider.");
+    } finally {
+      setBusy(false);
+    }
   };
 
   const correctSticker = (color: string) => {
@@ -214,7 +386,7 @@ export default function PhotoScanner({
     <div className="scanner-progress"><span>{count} / 6 faces captured</span><div><i style={{ width: (count / 6 * 100) + "%" }} /></div></div>
     <div className="scanner-layout">
       <div className="scanner-face-list">
-        {ORDER.map((f) => <button key={f} className={face === f ? "scanner-face active" : "scanner-face"} onClick={() => setFace(f)}>
+        {ORDER.map((f) => <button key={f} className={face === f ? "scanner-face active" : "scanner-face"} onClick={() => { setFace(f); setCropScale(photos[f]?.zoom ?? 1); setSelectedSticker(null); }}>
           <span className="scanner-face-dot" style={{ background: CENTRES[f] }} />
           <span>{NAMES[f]}</span><b>{photos[f] ? "✓" : "＋"}</b>
         </button>)}
@@ -231,13 +403,13 @@ export default function PhotoScanner({
             <input type="file" accept="image/*" capture="environment" onChange={(e) => { void addPhoto(e.target.files?.[0]); e.currentTarget.value = ""; }} />
           </label>
           <button className="secondary-button" onClick={() => void rotate()} disabled={!photos[face] || busy}>Rotate 90°</button>
-          {photos[face] && <button className="secondary-button" onClick={() => { URL.revokeObjectURL(photos[face]!.url); setPhotos((items) => { const copy = { ...items }; delete copy[face]; return copy; }); setPreviewCube((items) => ({ ...items, [face]: Array(9).fill(CENTRES[face]) })); }}>Remove</button>}
+          {photos[face] && <button className="secondary-button" onClick={() => { URL.revokeObjectURL(photos[face]!.url); setPhotos((items) => { const copy = { ...items }; delete copy[face]; return copy; }); setPreviewCube((items) => ({ ...items, [face]: Array(9).fill(CENTRES[face]) })); setCropScale(1); setSelectedSticker(null); }}>Remove</button>}
         </div>
         {photos[face] && <div className="scanner-correction">
           <strong>Wrong colour? Tap a square above, then choose its real colour.</strong>
           {selectedSticker !== null && <div className="scanner-palette">{PALETTE.map((p) => <button type="button" key={p.name} title={p.name} aria-label={p.name} style={{ background: p.hex }} onClick={() => correctSticker(p.hex)} />)}<button type="button" className="scanner-clear-selection" onClick={() => setSelectedSticker(null)}>Cancel</button></div>}
         </div>}
-        <div className="scanner-framing"><div className="scanner-framing-heading"><label htmlFor="scanner-crop">Face framing: {Math.round(cropScale*100)}%</label><button type="button" className="secondary-button" disabled={busy || !photos[face]} onClick={() => void updateCropScale(0.7)}>Auto zoom</button><button type="button" className="secondary-button" disabled={busy || !photos[face]} onClick={() => void updateCropScale(1)}>Reset</button></div><input id="scanner-crop" type="range" min="45" max="100" step="5" value={Math.round(cropScale*100)} disabled={busy} onChange={(e) => void updateCropScale(Number(e.target.value)/100)} /><small>Auto zoom crops closer to a centred face. Adjust the slider if needed.</small></div>
+        <div className="scanner-framing"><div className="scanner-framing-heading"><label htmlFor="scanner-crop">Face zoom: {Math.round(cropScale*100)}%</label><button type="button" className="secondary-button" disabled={busy || !photos[face]} onClick={() => void autoZoom()}>Auto detect face</button><button type="button" className="secondary-button" disabled={busy || !photos[face]} onClick={() => void updateCropScale(1)}>Reset</button></div><input id="scanner-crop" type="range" min="45" max="100" step="5" value={Math.round(cropScale*100)} disabled={busy || !photos[face]} onChange={(e) => void updateCropScale(Number(e.target.value)/100)} /><small>Auto detect looks for the square face and its 3×3 sticker grid. Use the slider to fine-tune this face only.</small></div>
         {photos[face] && <p className="scanner-detected">Detected colours are shown over the photo. Check the face orientation and lighting; you can correct any mistakes in the 3D builder after importing.</p>}
         {error && <p className="scanner-error" role="alert">{error}</p>}
         {busy && <p className="scanner-detected">Reading photo…</p>}
