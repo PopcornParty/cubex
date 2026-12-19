@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { solveCube } from "./solver";
+import { createTestScramble, solveCube } from "./solver";
 
 type Face = "U" | "R" | "F" | "D" | "L" | "B";
 type CubeState = Record<Face, string[]>;
@@ -281,7 +281,7 @@ function ManualFaceEditor({
             title={index === 4 ? "Fixed centre" : "Tap to paint with selected colour"} />
         ))}
       </div>
-      <p className="manual-face-hint">Tap a square to paint it with the selected colour. The centre is fixed.</p>
+      <p className="manual-face-hint">Tap a square to paint it. Orient U with its back edge at the top, D with its front edge at the top, and side faces with the top edge up. Centres are fixed.</p>
     </div>
   );
 }
@@ -375,17 +375,12 @@ export default function App() {
     setToast("Cube reset to solved");
   };
 
-  const scramblePreview = () => {
-    const next = solvedCube();
-    const colors = PALETTE.map((p) => p.hex);
-    for (const face of FACE_ORDER) {
-      for (let i = 0; i < 9; i++) {
-        if (i === 4) continue;
-        next[face][i] = colors[Math.floor(Math.random() * colors.length)];
-      }
-    }
+  const loadTestScramble = () => {
+    const next = createTestScramble();
     applyCube(next);
-    setToast("Demo colour layout loaded — not a legal scramble");
+    setSolution(null);
+    setSolveError("");
+    setToast("Legal test scramble loaded — solve it to test the move sequence");
   };
 
   return (
@@ -510,7 +505,7 @@ export default function App() {
             {solution.length > 0 ? <div className="move-list">{solution.map((move, index) => <span className="move-chip" key={`${move}-${index}`}>{move}</span>)}</div> : <p>Your cube is already solved.</p>}
             <p className="notation-help">R = right · L = left · U = up · D = down · F = front · B = back. ’ means counter-clockwise; 2 means a half-turn.</p>
           </div>}
-          <button className="text-button" onClick={scramblePreview}>Load random colour demo</button>
+          <button className="text-button" onClick={loadTestScramble}>Load legal test scramble</button>
         </aside>
       </section>
 
