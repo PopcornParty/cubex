@@ -267,38 +267,6 @@ function FaceMiniPreview({ face, cube }: { face: Face; cube: CubeState }) {
   );
 }
 
-function ManualFaceEditor({
-  face, cube, onPaint,
-}: {
-  face: Face;
-  cube: CubeState;
-  onPaint: (face: Face, index: number) => void;
-}) {
-  return (
-    <div className="manual-face-editor">
-      <div className="manual-face-tabs" aria-label="Choose face to edit">
-        {FACE_ORDER.map((item) => (
-          <button key={item} className={face === item ? "manual-face-tab active" : "manual-face-tab"}
-            onClick={() => onPaint(item, -1)} aria-pressed={face === item}>
-            {item}<span>{FACE_NAMES[item]}</span>
-          </button>
-        ))}
-      </div>
-      <div className="manual-face-grid" aria-label={`Edit ${FACE_NAMES[face]} face stickers`}>
-        {cube[face].map((color, index) => (
-          <button key={index} className={index === 4 ? "manual-sticker centre" : "manual-sticker"}
-            style={{ background: color }} disabled={index === 4}
-            onClick={() => onPaint(face, index)}
-            aria-label={index === 4 ? `${FACE_NAMES[face]} fixed centre` : `${FACE_NAMES[face]} sticker ${index + 1}, paint selected colour`}
-            title={index === 4 ? "Fixed centre" : "Tap to paint with selected colour"} />
-        ))}
-      </div>
-      <p className="manual-face-hint">Tap a square to paint it. Orient U with its back edge at the top, D with its front edge at the top, and side faces with the top edge up. Centres are fixed.</p>
-    </div>
-  );
-}
-
-
 function MoveVisual({ move }: { move: string }) {
   const face = move[0] as Face;
   const clockwise = !move.endsWith("'");
@@ -336,7 +304,6 @@ export default function App() {
     return solvedCube();
   });
   const [selectedColor, setSelectedColor] = useState(FACE_COLORS.F);
-  const [activeFace, setActiveFace] = useState<Face>("U");
   const [history, setHistory] = useState<CubeState[]>([]);
   const [future, setFuture] = useState<CubeState[]>([]);
   const [activeTab, setActiveTab] = useState<"build" | "scan">("build");
@@ -493,20 +460,6 @@ export default function App() {
             ))}
           </div>
 
-          <div className="divider manual-editor-divider" />
-          <div className="panel-heading compact">
-            <div><span className="section-kicker">MANUAL INPUT</span><h2>Edit each face</h2></div>
-            <span className="face-count">2D EDITOR</span>
-          </div>
-          <ManualFaceEditor face={activeFace} cube={cube} onPaint={(face, index) => {
-            if (index === -1) { setActiveFace(face); return; }
-            if (cube[face][index] === selectedColor) return;
-            const next = cloneCube(cube);
-            next[face][index] = selectedColor;
-            applyCube(next);
-            setSolution(null);
-            setSolveError("");
-          }} />
           <div className="selected-colour">
             <span className="selected-dot" style={{ background: selectedColor }} />
             <div><small>ACTIVE COLOUR</small><strong>{PALETTE.find((p) => p.hex === selectedColor)?.name}</strong></div>
