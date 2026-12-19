@@ -482,20 +482,27 @@ export default function App() {
   };
 
   const runSolver = async () => {
+    if (solving) return;
     setSolving(true);
     setSolution(null);
     setSolveError("");
     setToast("Checking cube and preparing the solver…");
-    const result = await solveCube(cube);
-    setSolving(false);
-    if (result.ok) {
-      setSolutionStart(cloneCube(cube));
-      setSolution(result.moves);
-      setSolutionStep(0);
-      setToast(result.moves.length ? `Solution found · ${result.moves.length} moves` : "Your cube is already solved");
-    } else {
-      setSolveError(result.error);
-      setToast("Cube needs checking");
+    try {
+      const result = await solveCube(cube);
+      if (result.ok) {
+        setSolutionStart(cloneCube(cube));
+        setSolution(result.moves);
+        setSolutionStep(0);
+        setToast(result.moves.length ? `Solution found · ${result.moves.length} moves` : "Your cube is already solved");
+      } else {
+        setSolveError(result.error);
+        setToast("Cube needs checking");
+      }
+    } catch {
+      setSolveError("The solver ran into an unexpected problem. Please try again.");
+      setToast("Solver error");
+    } finally {
+      setSolving(false);
     }
   };
 

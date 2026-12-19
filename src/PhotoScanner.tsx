@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 type Face = "U" | "R" | "F" | "D" | "L" | "B";
 type CubeState = Record<Face, string[]>;
@@ -105,6 +105,12 @@ export default function PhotoScanner({
   const [error, setError] = useState("");
   const count = useMemo(() => ORDER.filter((f) => photos[f]).length, [photos]);
 
+  useEffect(() => () => {
+    for (const photo of Object.values(photos)) {
+      if (photo?.url) URL.revokeObjectURL(photo.url);
+    }
+  }, []);
+
   const addPhoto = async (file?: File) => {
     if (!file) return;
     if (!file.type.startsWith("image/")) { setError("Choose an image file."); return; }
@@ -167,7 +173,7 @@ export default function PhotoScanner({
           <small>Fill the photo with just this square face. Keep the camera straight-on, use bright even light, and avoid glare.</small></div>
         {photos[face] ? <div className="scanner-photo-wrap">
           <img src={photos[face]!.url} alt={NAMES[face] + " cube face"} style={{ transform: `rotate(${photos[face]!.rotation}deg)` }} />
-          <div className="scanner-grid">{photos[face]!.colors.map((color, i) => <span key={i} style={{ background: color }} />)}</div>
+          <div className="scanner-grid" style={{ transform: `rotate(${photos[face]!.rotation}deg)` }}>{photos[face]!.colors.map((color, i) => <span key={i} style={{ background: color }} />)}</div>
         </div> : <div className="scanner-empty"><span>▦</span><strong>No photo yet</strong><small>Choose a photo or use your phone camera.</small></div>}
         <div className="scanner-actions">
           <label className="secondary-button upload-photo">📷 {photos[face] ? "Replace photo" : "Take / choose photo"}
