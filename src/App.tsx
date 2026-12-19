@@ -17,7 +17,9 @@ const FACE_COLORS: Record<Face, string> = {
 };
 
 const MOVE_FACE_NAMES: Record<string, string> = {
-  R: "right", L: "left", U: "top", D: "bottom", F: "front", B: "back",
+  R: "RED-centre (right)", L: "ORANGE-centre (left)",
+  U: "WHITE-centre (top)", D: "YELLOW-centre (bottom)",
+  F: "GREEN-centre (front)", B: "BLUE-centre (back)",
 };
 
 function explainMove(move: string): string {
@@ -25,7 +27,7 @@ function explainMove(move: string): string {
   const turn = move.endsWith("2") ? "half a turn (180°)" :
     move.endsWith("'") ? "anticlockwise (one quarter-turn)" :
     "clockwise (one quarter-turn)";
-  return `Turn the ${face} face ${turn}. Imagine you are looking straight at that face as you turn it.`;
+  return `Turn the ${face} face ${turn}. The centre colour identifies the face, even if the 3D preview is rotated.`;
 }
 const PALETTE = [
   { id: "white", name: "White", hex: "#f4f5f7" },
@@ -628,6 +630,9 @@ export default function App() {
               <strong>{solution.length ? `Your step-by-step solution · ${solution.length} turns` : "Already solved"}</strong>
               <span>PLAIN ENGLISH</span>
             </div>
+            {solution.length > 0 && <div className="orientation-note">
+              <strong>Keep your real cube in this fixed position:</strong> WHITE centre on top, GREEN centre facing you, RED centre on your right. The centre colour is the face's name — rotating the on-screen preview does not change these instructions.
+            </div>}
             {solution.length > 0 && solutionPreviewCube && <div className="solution-inline-viewer">
               <div className="solution-viewer-heading">
                 <strong>Live 3D move preview</strong>
@@ -642,13 +647,13 @@ export default function App() {
                 editable={false}
                 className="cube-viewport solution-cube-viewport"
               />
-              <p className="solution-preview-help">This is a separate, read-only cube. It shows your starting arrangement and animates the current step. Rotate it to inspect the face before turning your real cube.</p>
+              <p className="solution-preview-help">This is a separate, read-only cube. It shows your starting arrangement and animates the current step. You can rotate it freely; follow the centre-colour name in each instruction on your real cube.</p>
             </div>}
             {solution.length > 0 ? <>
               {solutionStep < solution.length ? <div className="current-move">
                 <span className="step-counter">STEP {solutionStep + 1} OF {solution.length}</span>
                 <strong>{explainMove(solution[solutionStep])}</strong>
-                <p>Use the separate solution cube below to watch this exact turn. Rotate it to check the face and direction, then copy it on your real cube without changing the cube's orientation.</p>
+                <p>Use the separate solution cube to watch the turn. On your real cube, find the face by its centre colour and keep WHITE on top, GREEN facing you and RED on your right.</p>
               </div> : <div className="all-done"><strong>🎉 That's every turn!</strong><p>Your cube should now be solved.</p></div>}
               <div className="step-actions">
                 <button className="secondary-button" onClick={() => setSolutionStep((step) => Math.max(step - 1, 0))} disabled={solutionStep === 0}>← Back</button>
