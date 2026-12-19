@@ -589,6 +589,22 @@ export default function App() {
               <strong>{solution.length ? `Your step-by-step solution · ${solution.length} turns` : "Already solved"}</strong>
               <span>PLAIN ENGLISH</span>
             </div>
+            {solution.length > 0 && solutionPreviewCube && <div className="solution-inline-viewer">
+              <div className="solution-viewer-heading">
+                <strong>Live 3D move preview</strong>
+                <span>DRAG TO ROTATE · PINCH TO ZOOM</span>
+              </div>
+              <CubeViewport
+                cube={solutionPreviewCube}
+                onStickerClick={handleStickerClick}
+                selectedColor={selectedColor}
+                animationMove={solutionStep < solution.length ? solution[solutionStep] : null}
+                animationKey={animationKey}
+                editable={false}
+                className="cube-viewport solution-cube-viewport"
+              />
+              <p className="solution-preview-help">This is a separate, read-only cube. It shows your starting arrangement and animates the current step. Rotate it to inspect the face before turning your real cube.</p>
+            </div>}
             {solution.length > 0 ? <>
               {solutionStep < solution.length ? <div className="current-move">
                 <span className="step-counter">STEP {solutionStep + 1} OF {solution.length}</span>
@@ -613,35 +629,6 @@ export default function App() {
         </aside>
       </section>
 
-      {solution && solutionPreviewCube && solution.length > 0 && (
-        <section className="solution-preview-panel">
-          <div className="panel-heading">
-            <div>
-              <span className="section-kicker">LIVE SOLUTION DEMO</span>
-              <h2>Separate 3D solution cube</h2>
-            </div>
-            <span className="live-indicator"><i /> READ-ONLY · ROTATABLE</span>
-          </div>
-          <p className="solution-preview-help">
-            This cube starts from your entered arrangement and shows the state after each completed step.
-            The next move is animated here. Drag to inspect it from any angle; pinch or scroll to zoom.
-          </p>
-          <CubeViewport
-            cube={solutionPreviewCube}
-            onStickerClick={handleStickerClick}
-            selectedColor={selectedColor}
-            animationMove={solutionStep < solution.length ? solution[solutionStep] : null}
-            animationKey={animationKey}
-            editable={false}
-            className="cube-viewport solution-cube-viewport"
-          />
-          <div className="viewer-footer">
-            <span><span className="mouse-icon">↔</span> DRAG TO ROTATE</span>
-            <span><span className="mouse-icon">⌕</span> PINCH / SCROLL TO ZOOM</span>
-            <span><span className="mouse-icon">◉</span> VIEW ONLY</span>
-          </div>
-        </section>
-      )}
 
       <section className="status-strip">
         <div><span className="status-icon">◉</span><span><strong>{changedCount}</strong> stickers changed</span></div>

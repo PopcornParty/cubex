@@ -135,6 +135,16 @@ export async function solveCube(faces: CubeFaces): Promise<SolveResult> {
     if (verification.asString() !== new Cube().asString()) {
       throw new Error("Solver returned a sequence that did not solve the input.");
     }
+
+    // Independently validate the same sequence through the exact colour/face
+    // conversion used by the 3D editor and solution preview.
+    const visualResult = cubeStateAfterMoves(faces, moves);
+    for (const face of FACE_ORDER) {
+      const expectedCentre = faces[face][4];
+      if (visualResult[face].some((colour) => colour !== expectedCentre)) {
+        throw new Error("The move sequence does not solve the displayed cube orientation.");
+      }
+    }
     return { ok: true, moves, facelets };
   } catch {
     return {

@@ -231,3 +231,39 @@ h1 span { color: #73b6ff; }
   .step-actions .secondary-button, .step-next { flex: auto; width: 100%; min-height: 42px; }
 }
 
+
+
+/* Keep the move demonstration inside the solution card so it cannot be
+   overlooked below the editor or separated from the instructions. */
+.solution-inline-viewer {
+  margin: 14px 0 16px;
+  padding: 12px;
+  border: 1px solid rgba(110, 157, 210, .28);
+  border-radius: 12px;
+  background: rgba(8, 15, 24, .72);
+}
+.solution-viewer-heading {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.solution-viewer-heading strong { color: #f4f7fb; font-size: 13px; }
+.solution-viewer-heading span {
+  color: #91a7bf;
+  font-size: 9px;
+  letter-spacing: .08em;
+}
+.solution-cube-viewport {
+  height: clamp(270px, 62vw, 390px);
+  min-height: 260px;
+  border-radius: 9px;
+}
+.solution-preview-help {
+  margin: 9px 2px 0;
+  color: #a8b6c7;
+  font-size: 11px;
+  line-height: 1.5;
+}
