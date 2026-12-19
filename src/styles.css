@@ -302,3 +302,31 @@ h1 span { color: #73b6ff; }
   .move-visual { justify-content: center; }
   .move-face-diagram { flex-basis: 82px; width: 82px; height: 82px; }
 }
+
+
+.solution-preview-panel {
+  margin-top: 16px;
+  overflow: hidden;
+  border: 1px solid #315477;
+  border-radius: 14px;
+  background: linear-gradient(145deg, rgba(20,30,42,.98), rgba(14,21,30,.98));
+  box-shadow: 0 18px 50px rgba(0,0,0,.17);
+}
+.solution-preview-panel .panel-heading { padding-bottom: 5px; }
+.solution-preview-help {
+  margin: 0;
+  padding: 0 21px 13px;
+  color: #9aadc1;
+  font-size: 11px;
+  line-height: 1.55;
+}
+.solution-cube-viewport {
+  height: 390px;
+  min-height: 300px;
+  background: radial-gradient(ellipse at 50% 48%, #1a3047 0%, #0d151f 60%, #0c121a 100%);
+}
+@media (max-width: 700px) {
+  .solution-preview-panel { margin-top: 12px; }
+  .solution-preview-help { padding: 0 15px 12px; }
+  .solution-cube-viewport { height: min(95vw, 390px); min-height: 290px; }
+}

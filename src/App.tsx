@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { createTestScramble, solveCube } from "./solver";
+import { createTestScramble, cubeStateAfterMoves, solveCube } from "./solver";
 
 type Face = "U" | "R" | "F" | "D" | "L" | "B";
 type CubeState = Record<Face, string[]>;
@@ -71,12 +71,16 @@ function CubeViewport({
   selectedColor,
   animationMove,
   animationKey,
+  editable = true,
+  className = "cube-viewport",
 }: {
   cube: CubeState;
   onStickerClick: (hit: StickerHit) => void;
   selectedColor: string;
   animationMove: string | null;
   animationKey: number;
+  editable?: boolean;
+  className?: string;
 }) {
   const mountRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<{
@@ -271,7 +275,7 @@ function CubeViewport({
       if (!pointerDown) return;
       const moved = Math.hypot(event.clientX - pointerDown.x, event.clientY - pointerDown.y);
       pointerDown = null;
-      if (moved > 6) return;
+      if (moved > 6 || !editable) return;
       const rect = renderer.domElement.getBoundingClientRect();
       pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
       pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
@@ -337,7 +341,7 @@ function CubeViewport({
     if (animationKey > 0 && animationMove) sceneRef.current?.animateMove(animationMove);
   }, [animationKey, animationMove]);
 
-  return <div className="cube-viewport" ref={mountRef} />;
+  return <div className={className} ref={mountRef} />;
 }
 
 function FaceMiniPreview({ face, cube }: { face: Face; cube: CubeState }) {
@@ -392,6 +396,7 @@ export default function App() {
   const [showHelp, setShowHelp] = useState(false);
   const [solving, setSolving] = useState(false);
   const [solution, setSolution] = useState<string[] | null>(null);
+  const [solutionStart, setSolutionStart] = useState<CubeState | null>(null);
   const [solutionStep, setSolutionStep] = useState(0);
   const [animationKey, setAnimationKey] = useState(0);
   const [solveError, setSolveError] = useState("");
@@ -404,6 +409,11 @@ export default function App() {
     localStorage.setItem("cubex-phase1-cube", JSON.stringify(cube));
   }, [cube]);
 
+  const solutionPreviewCube = useMemo(() => {
+    if (!solution || !solutionStart) return null;
+    return cubeStateAfterMoves(solutionStart, solution.slice(0, solutionStep));
+  }, [solution, solutionStart, solutionStep]);
+
   const changedCount = useMemo(() => {
     const solved = solvedCube();
     return FACE_ORDER.reduce((sum, face) =>
@@ -414,6 +424,10 @@ export default function App() {
     setHistory((items) => [...items.slice(-49), cloneCube(cube)]);
     setFuture([]);
     setCube(next);
+    setSolution(null);
+    setSolutionStart(null);
+    setSolutionStep(0);
+    setSolveError("");
   }, [cube]);
 
   const handleStickerClick = useCallback(({ face, index }: StickerHit) => {
@@ -429,6 +443,9 @@ export default function App() {
     const previous = history[history.length - 1];
     setFuture((items) => [cloneCube(cube), ...items].slice(0, 50));
     setCube(previous);
+    setSolution(null);
+    setSolutionStart(null);
+    setSolutionStep(0);
     setHistory((items) => items.slice(0, -1));
   };
 
@@ -437,6 +454,9 @@ export default function App() {
     const next = future[0];
     setHistory((items) => [...items, cloneCube(cube)].slice(-50));
     setCube(next);
+    setSolution(null);
+    setSolutionStart(null);
+    setSolutionStep(0);
     setFuture((items) => items.slice(1));
   };
 
@@ -448,6 +468,7 @@ export default function App() {
     const result = await solveCube(cube);
     setSolving(false);
     if (result.ok) {
+      setSolutionStart(cloneCube(cube));
       setSolution(result.moves);
       setSolutionStep(0);
       setToast(result.moves.length ? `Solution found · ${result.moves.length} moves` : "Your cube is already solved");
@@ -522,8 +543,8 @@ export default function App() {
             cube={cube}
             onStickerClick={handleStickerClick}
             selectedColor={selectedColor}
-            animationMove={solution && solutionStep < solution.length ? solution[solutionStep] : null}
-            animationKey={animationKey}
+            animationMove={null}
+            animationKey={0}
           />
           <div className="viewer-footer">
             <span><span className="mouse-icon">↔</span> DRAG TO ROTATE</span>
@@ -594,7 +615,7 @@ export default function App() {
                 <span className="step-counter">STEP {solutionStep + 1} OF {solution.length}</span>
                 <MoveVisual move={solution[solutionStep]} />
                 <strong>{explainMove(solution[solutionStep])}</strong>
-                <p>Watch the 3D cube demonstrate this turn. Then copy it on your real cube, keeping the same front, top and right orientation.</p>
+                <p>Use the separate solution cube below to watch this exact turn. Rotate it to check the face and direction, then copy it on your real cube without changing the cube's orientation.</p>
               </div> : <div className="all-done"><strong>🎉 That's every turn!</strong><p>Your cube should now be solved.</p></div>}
               <div className="step-actions">
                 <button className="secondary-button" onClick={() => setSolutionStep((step) => Math.max(step - 1, 0))} disabled={solutionStep === 0}>← Back</button>
@@ -613,6 +634,36 @@ export default function App() {
           <button className="text-button" onClick={loadTestScramble}>Load legal test scramble</button>
         </aside>
       </section>
+
+      {solution && solutionPreviewCube && solution.length > 0 && (
+        <section className="solution-preview-panel">
+          <div className="panel-heading">
+            <div>
+              <span className="section-kicker">LIVE SOLUTION DEMO</span>
+              <h2>Separate 3D solution cube</h2>
+            </div>
+            <span className="live-indicator"><i /> READ-ONLY · ROTATABLE</span>
+          </div>
+          <p className="solution-preview-help">
+            This cube starts from your entered arrangement and shows the state after each completed step.
+            The next move is animated here. Drag to inspect it from any angle; pinch or scroll to zoom.
+          </p>
+          <CubeViewport
+            cube={solutionPreviewCube}
+            onStickerClick={handleStickerClick}
+            selectedColor={selectedColor}
+            animationMove={solutionStep < solution.length ? solution[solutionStep] : null}
+            animationKey={animationKey}
+            editable={false}
+            className="cube-viewport solution-cube-viewport"
+          />
+          <div className="viewer-footer">
+            <span><span className="mouse-icon">↔</span> DRAG TO ROTATE</span>
+            <span><span className="mouse-icon">⌕</span> PINCH / SCROLL TO ZOOM</span>
+            <span><span className="mouse-icon">◉</span> VIEW ONLY</span>
+          </div>
+        </section>
+      )}
 
       <section className="status-strip">
         <div><span className="status-icon">◉</span><span><strong>{changedCount}</strong> stickers changed</span></div>

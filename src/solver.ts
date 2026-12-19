@@ -19,6 +19,24 @@ const FACE_COLOURS: Record<(typeof FACE_ORDER)[number], string> = {
   D: "#f2d34f", L: "#f08b32", B: "#397bd7",
 };
 
+export function cubeStateAfterMoves(faces: CubeFaces, moves: string[]): CubeFaces {
+  const centreFaceByColour = new Map<string, string>();
+  for (const face of FACE_ORDER) centreFaceByColour.set(faces[face][4], face);
+  const facelets = FACE_ORDER.map((face) => faces[face].map((colour) => {
+    const mapped = centreFaceByColour.get(colour);
+    if (!mapped) throw new Error("Sticker colour does not match a centre.");
+    return mapped;
+  }).join("")).join("");
+  const cube = Cube.fromString(facelets);
+  if (moves.length) cube.move(moves.join(" "));
+  const result = cube.asString();
+  const centreColours = Object.fromEntries(FACE_ORDER.map((face) => [face, faces[face][4]])) as Record<(typeof FACE_ORDER)[number], string>;
+  return Object.fromEntries(FACE_ORDER.map((face, index) => [
+    face,
+    result.slice(index * 9, index * 9 + 9).split("").map((letter) => centreColours[letter as keyof typeof centreColours]),
+  ])) as CubeFaces;
+}
+
 export function createTestScramble(): CubeFaces {
   const testCube = new Cube();
   testCube.move("R U R' U' F2 D L2");
