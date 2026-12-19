@@ -233,3 +233,30 @@ h1 span { color: #73b6ff; }
   .manual-face-grid { width: min(100%, 300px); gap: 7px; }
   .manual-face-tab { padding: 9px 1px; }
 }
+
+
+.current-move {
+  display: grid; gap: 10px; margin: 12px 0; padding: 16px;
+  border: 1px solid #41658a; border-radius: 11px;
+  background: linear-gradient(145deg, #1a3047, #142233);
+}
+.step-counter { color: #8fc3ff; font-size: 10px; font-weight: 800; letter-spacing: .13em; }
+.current-move strong { color: #f4f8ff; font-size: 17px; line-height: 1.4; }
+.current-move p, .all-done p { margin: 0; color: #a9bbcf; font-size: 12px; line-height: 1.5; }
+.step-actions { display: flex; align-items: stretch; gap: 8px; margin-top: 10px; }
+.step-actions .secondary-button { flex: .75; }
+.step-next { flex: 1.5; width: auto; margin: 0; justify-content: center; }
+.step-next:disabled { opacity: .45; cursor: default; }
+.all-done { padding: 15px; border-radius: 9px; background: #183629; color: #c7f5da; }
+.all-done strong { font-size: 15px; }
+.all-moves { margin-top: 14px; color: #a9c9ed; font-size: 11px; }
+.all-moves summary { cursor: pointer; font-weight: 700; }
+.all-moves ol { padding-left: 22px; color: #d0dbea; }
+.all-moves li { padding: 5px 0; line-height: 1.45; }
+.beginner-help { margin: 14px 0 0; padding-top: 11px; border-top: 1px solid #2a3949; color: #a1afbf; font-size: 11px; line-height: 1.6; }
+.beginner-help strong { color: #e7eff9; }
+@media (max-width: 700px) {
+  .current-move strong { font-size: 16px; }
+  .step-actions { flex-direction: column; }
+  .step-actions .secondary-button, .step-next { flex: auto; width: 100%; min-height: 42px; }
+}
