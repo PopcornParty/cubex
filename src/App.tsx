@@ -298,6 +298,30 @@ function ManualFaceEditor({
   );
 }
 
+
+function MoveVisual({ move }: { move: string }) {
+  const face = move[0] as Face;
+  const clockwise = !move.endsWith("'");
+  const half = move.endsWith("2");
+  const direction = half ? "Half turn" : clockwise ? "Clockwise" : "Anticlockwise";
+  return (
+    <div className="move-visual" aria-label={`Visual guide: turn the ${FACE_NAMES[face]} face ${direction.toLowerCase()}`}>
+      <div className="move-face-diagram">
+        <div className="move-face-grid">
+          {Array.from({ length: 9 }, (_, index) => <span key={index} style={{ background: FACE_COLORS[face] }} />)}
+        </div>
+        <div className={half ? "turn-arrow half" : clockwise ? "turn-arrow clockwise" : "turn-arrow anticlockwise"}>
+          <span>{half ? "↻" : clockwise ? "↻" : "↺"}</span>
+        </div>
+      </div>
+      <div className="move-visual-caption">
+        <strong>{FACE_NAMES[face]} FACE</strong>
+        <span>{direction}{half ? " · 180°" : " · 90°"}</span>
+      </div>
+    </div>
+  );
+}
+
 export default function App() {
   const [cube, setCube] = useState<CubeState>(() => {
     try {
@@ -523,11 +547,13 @@ export default function App() {
             {solution.length > 0 ? <>
               {solutionStep < solution.length ? <div className="current-move">
                 <span className="step-counter">STEP {solutionStep + 1} OF {solution.length}</span>
+                <MoveVisual move={solution[solutionStep]} />
                 <strong>{explainMove(solution[solutionStep])}</strong>
-                <p>Keep the cube facing the same way. Turn only the named face.</p>
+                <p>Keep the cube facing the same way. Turn only the highlighted face on your real cube.</p>
               </div> : <div className="all-done"><strong>🎉 That's every turn!</strong><p>Your cube should now be solved.</p></div>}
               <div className="step-actions">
-                <button className="secondary-button" onClick={() => setSolutionStep(0)} disabled={solutionStep === 0}>Start again</button>
+                <button className="secondary-button" onClick={() => setSolutionStep((step) => Math.max(step - 1, 0))} disabled={solutionStep === 0}>← Back</button>
+                <button className="secondary-button" onClick={() => setSolutionStep(0)} disabled={solutionStep === 0}>Restart</button>
                 <button className="primary-button step-next" onClick={() => setSolutionStep((step) => Math.min(step + 1, solution.length))} disabled={solutionStep >= solution.length}>
                   {solutionStep === solution.length - 1 ? "I've done it — finish" : "I've done this turn →"}
                 </button>
