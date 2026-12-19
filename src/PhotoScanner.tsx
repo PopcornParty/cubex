@@ -39,7 +39,7 @@ function rgbToLab(r: number, g: number, b: number): [number, number, number] {
   const fx=f(x), fy=f(y), fz=f(z);
   return [116*fy-16, 500*(fx-fy), 200*(fy-fz)];
 }
-const PALETTE_LAB = PALETTE.map((color) => rgbToLab(...color.rgb));
+const PALETTE_LAB = PALETTE.map((color) => rgbToLab(color.rgb[0], color.rgb[1], color.rgb[2]));
 function classify(r: number, g: number, b: number): string {
   const sample = rgbToLab(r,g,b);
   let bestIndex=0, bestDistance=Infinity;
