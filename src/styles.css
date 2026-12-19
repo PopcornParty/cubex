@@ -276,3 +276,19 @@ h1 span { color: #73b6ff; }
   font-size: 11px;
   line-height: 1.5;
 }
+
+.orientation-note {
+  margin: 12px 0;
+  padding: 12px 14px;
+  border: 1px solid rgba(86, 166, 255, 0.28);
+  border-radius: 12px;
+  background: rgba(37, 105, 174, 0.12);
+  color: #c7d8eb;
+  font-size: 12px;
+  line-height: 1.55;
+}
+.orientation-note strong {
+  display: block;
+  margin-bottom: 3px;
+  color: #f0f6ff;
+}
