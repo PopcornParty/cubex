@@ -83,13 +83,21 @@ function calibrateRGB(rgb:RGB,t:ColorTransform):RGB {
   const x=rgb.map(v=>v/255);
   return[0,1,2].map(ch=>Math.round(Math.max(0,Math.min(255,(x[ch]+Math.max(-0.22,Math.min(0.22,t.rows[ch][0]*x[0]+t.rows[ch][1]*x[1]+t.rows[ch][2]*x[2]+t.rows[ch][3])))*255))) as RGB;
 }
-function classifyRGB(rgb:RGB):string {
-  const lab=rgbToLab(rgb[0],rgb[1],rgb[2]);let best=0,dist=Infinity;
+function classifyRGB(rgb:RGB, lightnessOffset=0):string {
+  const lab=rgbToLab(rgb[0],rgb[1],rgb[2]);
+  lab[0]=Math.max(0,Math.min(100,lab[0]+lightnessOffset));
+  let best=0,dist=Infinity;
   for(let i=0;i<PALETTE_LAB.length;i++){const d=deltaE2000(lab,PALETTE_LAB[i]);if(d<dist){dist=d;best=i;}}
   return PALETTE[best].hex;
 }
 function classifySamples(samples:RGB[],face:Face,t:ColorTransform,overrides:Record<number,string>={}):string[] {
-  return samples.map((sample,i)=>i===4?CENTRES[face]:overrides[i]??classifyRGB(calibrateRGB(sample,t)));
+  const centre = rgbToLab(...calibrateRGB(samples[4],t));
+  const expectedRGB = PALETTE.find(p=>p.hex===CENTRES[face])!.rgb as RGB;
+  const expected = rgbToLab(expectedRGB[0],expectedRGB[1],expectedRGB[2]);
+  // Per-photo L* correction handles a face photographed brighter/darker at an
+  // angle, while chroma is calibrated globally from all six known centres.
+  const localLightness = Math.max(-12,Math.min(12,expected[0]-centre[0]));
+  return samples.map((sample,i)=>i===4?CENTRES[face]:overrides[i]??classifyRGB(calibrateRGB(sample,t),localLightness));
 }
 
 function medianPatch(data: Uint8ClampedArray, width: number, height: number, cx: number, cy: number, radius: number): [number, number, number] {
@@ -114,6 +122,17 @@ function medianPatch(data: Uint8ClampedArray, width: number, height: number, cx:
     values.sort((a, b) => a - b);
     return values[Math.floor(values.length / 2)];
   }) as [number, number, number];
+}
+
+function robustStickerSample(data: Uint8ClampedArray, width: number, height: number, cx: number, cy: number): RGB {
+  // Five separated micro-patches avoid letting one reflection, shadow or
+  // printed speck dominate the colour estimate for the whole sticker.
+  const offsets: Array<[number,number]> = [[0,0],[-14,-14],[14,-14],[-14,14],[14,14]];
+  const patches = offsets.map(([dx,dy])=>medianPatch(data,width,height,cx+dx,cy+dy,9));
+  return [0,1,2].map(channel=>{
+    const values=patches.map(p=>p[channel]).sort((a,b)=>a-b);
+    return values[2];
+  }) as RGB;
 }
 
 function detectFaceCrop(bitmap: ImageBitmap): Crop {
@@ -223,7 +242,7 @@ async function readFace(file: File, face: Face, rotation: number, cropMode: numb
     for (let row = 0; row < 3; row++) {
       for (let col = 0; col < 3; col++) {
         // Sample the sticker's central 32%, away from the dark gaps and bevels.
-        samples.push(medianPatch(image.data, 360, 360, col * 120 + 60, row * 120 + 60, 19));
+        samples.push(robustStickerSample(image.data, 360, 360, col * 120 + 60, row * 120 + 60));
       }
     }
 
