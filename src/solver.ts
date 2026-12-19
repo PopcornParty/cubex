@@ -57,7 +57,7 @@ export async function solveCube(faces: CubeFaces): Promise<SolveResult> {
     }
   }
 
-  for (const [colour, count] of counts) {
+  for (const count of counts.values()) {
     if (count !== 9) {
       return { ok: false, error: "An impossible colour count was found. Each colour must appear exactly nine times." };
     }
