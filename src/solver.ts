@@ -35,6 +35,12 @@ function initialiseSolver(): Promise<void> {
 }
 
 export async function solveCube(faces: CubeFaces): Promise<SolveResult> {
+  for (const face of FACE_ORDER) {
+    if (!Array.isArray(faces[face]) || faces[face].length !== 9) {
+      return { ok: false, error: "Every face must contain exactly nine stickers." };
+    }
+  }
+
   const centres = new Map<string, string>();
   for (const face of FACE_ORDER) {
     const colour = faces[face][4];
@@ -46,9 +52,6 @@ export async function solveCube(faces: CubeFaces): Promise<SolveResult> {
 
   const counts = new Map<string, number>();
   for (const face of FACE_ORDER) {
-    if (!Array.isArray(faces[face]) || faces[face].length !== 9) {
-      return { ok: false, error: "Every face must contain exactly nine stickers." };
-    }
     for (const colour of faces[face]) {
       if (!centres.has(colour)) {
         return { ok: false, error: "A sticker colour does not match any face centre." };
@@ -71,7 +74,7 @@ export async function solveCube(faces: CubeFaces): Promise<SolveResult> {
     await initialiseSolver();
     const cube = Cube.fromString(facelets);
     const solution = cube.solve();
-    const moves = solution.trim() ? solution.trim().split(/\\s+/) : [];
+    const moves = solution.trim() ? solution.trim().split(/\s+/) : [];
     return { ok: true, moves, facelets };
   } catch {
     return {
