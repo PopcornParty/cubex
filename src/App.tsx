@@ -666,18 +666,20 @@ export default function App() {
               <p className="solution-preview-help">This is a separate, read-only preview. It shows the state after your completed steps and animates the next move. Dragging only changes the camera view, not the move.</p>
             </div>}
             {solution.length > 0 ? <>
+              <div className="step-actions step-actions-top">
+                <button className="primary-button step-next" onClick={() => setSolutionStep((step) => Math.min(step + 1, solution.length))} disabled={solutionStep >= solution.length}>
+                  {solutionStep === solution.length - 1 ? "Finish solution →" : "Next step →"}
+                </button>
+                <button className="secondary-button" onClick={() => setAnimationKey((key) => key + 1)} disabled={solutionStep >= solution.length}>↻ Replay 3D turn</button>
+              </div>
               {solutionStep < solution.length ? <div className="current-move">
                 <span className="step-counter">STEP {solutionStep + 1} OF {solution.length}</span>
                 <strong>{explainMove(solution[solutionStep])}</strong>
                 <p>The animation previews this exact move. On your real cube, follow the instruction above; restore WHITE top, GREEN front and RED right after each turn.</p>
               </div> : <div className="all-done"><strong>🎉 That's every turn!</strong><p>Your cube should now be solved.</p></div>}
-              <div className="step-actions">
-                <button className="secondary-button" onClick={() => setSolutionStep((step) => Math.max(step - 1, 0))} disabled={solutionStep === 0}>← Back</button>
-                <button className="secondary-button" onClick={() => setSolutionStep(0)} disabled={solutionStep === 0}>Restart</button>
-                <button className="secondary-button" onClick={() => setAnimationKey((key) => key + 1)}>Replay 3D turn</button>
-                <button className="primary-button step-next" onClick={() => setSolutionStep((step) => Math.min(step + 1, solution.length))} disabled={solutionStep >= solution.length}>
-                  {solutionStep === solution.length - 1 ? "Done — finish solution" : "Done — show next move →"}
-                </button>
+              <div className="step-actions step-actions-bottom">
+                <button className="secondary-button" onClick={() => setSolutionStep((step) => Math.max(step - 1, 0))} disabled={solutionStep === 0}>← Back step</button>
+                <button className="secondary-button" onClick={() => setSolutionStep(0)} disabled={solutionStep === 0}>Restart from beginning</button>
               </div>
               <details className="all-moves"><summary>Show all turns ({solution.length})</summary>
                 <ol>{solution.map((move, index) => <li key={`${move}-${index}`}>{explainMove(move)}</li>)}</ol>
