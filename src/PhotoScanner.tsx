@@ -61,7 +61,6 @@ function deltaE2000(p: [number,number,number], q: [number,number,number]): numbe
   const sl=1+0.015*(ml-50)**2/Math.sqrt(20+(ml-50)**2),sc=1+0.045*mc2,sh=1+0.015*mc2*t,rt=-Math.sin(2*dt*Math.PI/180)*rc;
   const x=dl/sl,y=dc/sc,z=dH/sh;return Math.sqrt(x*x+y*y+z*z+rt*y*z);
 }
-const PALETTE_LAB = PALETTE.map((p) => rgbToLab(p.rgb[0],p.rgb[1],p.rgb[2]));
 type ColorTransform = { rows: number[][] };
 function solveLinearSystem(m:number[][],v:number[]):number[]|null {
   const n=v.length,a=m.map((r,i)=>[...r,v[i]]);
