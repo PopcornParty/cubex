@@ -1,0 +1,82 @@
+import Cube from "cubejs";
+
+export type CubeFaces = {
+  U: string[];
+  R: string[];
+  F: string[];
+  D: string[];
+  L: string[];
+  B: string[];
+};
+
+export type SolveResult =
+  | { ok: true; moves: string[]; facelets: string }
+  | { ok: false; error: string };
+
+const FACE_ORDER = ["U", "R", "F", "D", "L", "B"] as const;
+
+let solverReady: Promise<void> | null = null;
+
+function initialiseSolver(): Promise<void> {
+  if (!solverReady) {
+    solverReady = new Promise((resolve) => {
+      window.setTimeout(() => {
+        try {
+          Cube.initSolver();
+          resolve();
+        } catch (error) {
+          solverReady = null;
+          throw error;
+        }
+      }, 30);
+    });
+  }
+  return solverReady;
+}
+
+export async function solveCube(faces: CubeFaces): Promise<SolveResult> {
+  const centres = new Map<string, string>();
+  for (const face of FACE_ORDER) {
+    const colour = faces[face][4];
+    if (!colour || centres.has(colour)) {
+      return { ok: false, error: "Each of the six centre stickers must have a different colour." };
+    }
+    centres.set(colour, face);
+  }
+
+  const counts = new Map<string, number>();
+  for (const face of FACE_ORDER) {
+    if (!Array.isArray(faces[face]) || faces[face].length !== 9) {
+      return { ok: false, error: "Every face must contain exactly nine stickers." };
+    }
+    for (const colour of faces[face]) {
+      if (!centres.has(colour)) {
+        return { ok: false, error: "A sticker colour does not match any face centre." };
+      }
+      counts.set(colour, (counts.get(colour) ?? 0) + 1);
+    }
+  }
+
+  for (const [colour, count] of counts) {
+    if (count !== 9) {
+      return { ok: false, error: "An impossible colour count was found. Each colour must appear exactly nine times." };
+    }
+  }
+
+  const facelets = FACE_ORDER.map((face) =>
+    faces[face].map((colour) => centres.get(colour)).join("")
+  ).join("");
+
+  try {
+    await initialiseSolver();
+    const cube = Cube.fromString(facelets);
+    const solution = cube.solve();
+    const moves = solution.trim() ? solution.trim().split(/\\s+/) : [];
+    return { ok: true, moves, facelets };
+  } catch {
+    return {
+      ok: false,
+      error: "This sticker arrangement is not a legal Rubik’s Cube state. Check the colours and make sure the stickers match a real cube.",
+    };
+  }
+}
