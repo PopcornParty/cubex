@@ -292,3 +292,49 @@ h1 span { color: #73b6ff; }
   margin-bottom: 3px;
   color: #f0f6ff;
 }
+
+
+/* Guided six-face photo scanner */
+.photo-scanner { margin: 4px 0 18px; padding: 22px; border: 1px solid #29405a; border-radius: 14px; background: linear-gradient(145deg, rgba(20,30,42,.98), rgba(14,21,30,.98)); }
+.scanner-heading { display:flex; justify-content:space-between; align-items:flex-start; gap:18px; }
+.scanner-heading h2 { margin:5px 0; font-size:20px; }
+.scanner-heading p,.scanner-instructions p { margin:5px 0; color:#a4b2c2; font-size:12px; line-height:1.5; }
+.scanner-cancel { flex:0 0 auto; }
+.scanner-progress { display:flex; align-items:center; gap:14px; margin:18px 0; color:#a8bad0; font-size:11px; }
+.scanner-progress > div { flex:1; height:6px; overflow:hidden; border-radius:99px; background:#263647; }
+.scanner-progress i { display:block; height:100%; border-radius:99px; background:#68b1ff; transition:width .2s; }
+.scanner-layout { display:grid; grid-template-columns: minmax(170px,.55fr) minmax(0,1.45fr); gap:16px; }
+.scanner-face-list { display:grid; align-content:start; gap:7px; }
+.scanner-face { display:flex; align-items:center; gap:9px; padding:11px; border:1px solid #2b3b4d; border-radius:8px; background:#121c27; color:#b7c5d5; text-align:left; font-size:11px; cursor:pointer; }
+.scanner-face.active { border-color:#6aaff4; background:#1a2c40; color:#f1f7ff; }
+.scanner-face b { margin-left:auto; color:#83c4ff; }
+.scanner-face-dot { width:15px; height:15px; border:1px solid #ffffff55; border-radius:4px; }
+.scanner-work { min-width:0; }
+.scanner-instructions { margin-bottom:12px; }
+.scanner-instructions strong { color:#f1f6fc; font-size:14px; }
+.scanner-instructions small,.scanner-detected { color:#91a4b9; font-size:10px; line-height:1.5; }
+.scanner-photo-wrap,.scanner-empty { position:relative; width:min(100%,430px); aspect-ratio:1; margin:0 auto; overflow:hidden; border:1px solid #35485d; border-radius:10px; background:#0a1119; }
+.scanner-photo-wrap img { width:100%; height:100%; object-fit:cover; }
+.scanner-grid { position:absolute; inset:0; display:grid; grid-template-columns:repeat(3,1fr); grid-template-rows:repeat(3,1fr); pointer-events:none; }
+.scanner-grid span { border:1px dashed #ffffffb0; box-shadow:inset 0 0 0 1px #0008; opacity:.78; }
+.scanner-empty { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; color:#8da2b9; }
+.scanner-empty span { font-size:36px; color:#6eaff2; }
+.scanner-empty strong { color:#e5eef8; font-size:14px; }
+.scanner-empty small { font-size:10px; }
+.scanner-actions { display:flex; flex-wrap:wrap; gap:8px; justify-content:center; margin-top:12px; }
+.upload-photo { position:relative; display:flex; align-items:center; justify-content:center; flex:1; cursor:pointer; }
+.upload-photo input { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; }
+.scanner-detected { text-align:center; }
+.scanner-error { color:#ffaaa4; font-size:11px; text-align:center; }
+.scanner-footer { display:flex; align-items:center; justify-content:space-between; gap:14px; margin-top:18px; padding-top:14px; border-top:1px solid #293849; color:#8fa3b9; font-size:10px; }
+.scanner-import { width:auto; margin:0; justify-content:center; white-space:nowrap; }
+@media(max-width:700px) {
+ .photo-scanner { padding:14px; }
+ .scanner-heading { flex-direction:column; }
+ .scanner-cancel { width:100%; }
+ .scanner-layout { grid-template-columns:1fr; }
+ .scanner-face-list { grid-template-columns:repeat(2,minmax(0,1fr)); }
+ .scanner-face { padding:9px 7px; font-size:10px; }
+ .scanner-footer { align-items:stretch; flex-direction:column; }
+ .scanner-import { width:100%; }
+}

@@ -124,7 +124,16 @@ export async function solveCube(faces: CubeFaces): Promise<SolveResult> {
 
   try {
     await initialiseSolver();
-    const cube = Cube.fromString(facelets);
+    // cubejs can normalize some impossible facelet arrangements while parsing.
+    // Reject them before solving by requiring an exact facelet round-trip.
+    const parsed = Cube.fromString(facelets);
+    if (parsed.asString() !== facelets) {
+      return {
+        ok: false,
+        error: "This colour layout cannot exist on a real 3×3 cube. Check the corner and edge sticker positions.",
+      };
+    }
+    const cube = parsed;
     const solution = cube.solve();
     const rawMoves = solution.trim() ? solution.trim().split(/\s+/) : [];
     const moves = simplifyMoves(rawMoves);

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { createTestScramble, cubeStateAfterMoves, solveCube } from "./solver";
+import PhotoScanner from "./PhotoScanner";
 
 type Face = "U" | "R" | "F" | "D" | "L" | "B";
 type CubeState = Record<Face, string[]>;
@@ -540,8 +541,8 @@ export default function App() {
           <button className={activeTab === "build" ? "mode active" : "mode"} onClick={() => setActiveTab("build")} role="tab" aria-selected={activeTab === "build"}>
             <span className="mode-icon">◈</span> Manual builder
           </button>
-          <button className={activeTab === "scan" ? "mode active" : "mode"} onClick={() => { setActiveTab("scan"); setToast("Camera scanning arrives in Phase 3"); }} role="tab" aria-selected={activeTab === "scan"}>
-            <span className="mode-icon">⌗</span> Scan cube <span className="soon">SOON</span>
+          <button className={activeTab === "scan" ? "mode active" : "mode"} onClick={() => setActiveTab("scan")} role="tab" aria-selected={activeTab === "scan"}>
+            <span className="mode-icon">⌗</span> Photo scan
           </button>
         </div>
       </section>
@@ -553,7 +554,9 @@ export default function App() {
         </aside>
       )}
 
-      <section className="workspace">
+      {activeTab === "scan" ? (
+        <PhotoScanner onApply={(scanned) => { applyCube(scanned); setActiveTab("build"); setToast("Six face photos imported. Check the colours before solving."); }} onCancel={() => setActiveTab("build")} />
+      ) : <section className="workspace">
         <div className="viewer-panel">
           <div className="panel-heading">
             <div><span className="section-kicker">LIVE 3D VIEW</span><h2>Cube editor</h2></div>
@@ -671,7 +674,7 @@ export default function App() {
           </div>}
           <button className="text-button" onClick={loadTestScramble}>Load legal test scramble</button>
         </aside>
-      </section>
+      </section>}
 
 
       <section className="status-strip">
@@ -683,7 +686,7 @@ export default function App() {
 
       <footer className="footer">
         <span>CUBEX <span className="footer-muted">· 3D CUBE STUDIO</span></span>
-        <span>PHASE 01 · MANUAL CUBE BUILDER</span>
+        <span>PHOTO SCAN + MANUAL BUILDER</span>
       </footer>
 
       <div className="toast" role="status">{toast}</div>
