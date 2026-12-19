@@ -508,7 +508,7 @@ export default function App() {
       {showHelp && (
         <aside className="help-panel">
           <strong>How to use the 3D builder</strong>
-          <p>Choose a sticker colour, then tap any non-centre sticker on the cube. Drag anywhere on the cube to rotate it. Scroll or pinch to zoom. The six centre stickers are fixed.</p>
+          <p>First orient your real cube to match the fixed CUBEX centres: white top, red right, green front, yellow bottom, orange left, blue back. Then choose a sticker colour and tap any non-centre sticker. Drag the 3D cube to rotate it; scroll or pinch to zoom. The six centres cannot be changed.</p>
         </aside>
       )}
 
