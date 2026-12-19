@@ -46,9 +46,11 @@ function rgbToLab(r: number, g: number, b: number): [number, number, number] {
 
 const PALETTE_LAB = PALETTE.map((color) => rgbToLab(color.rgb[0], color.rgb[1], color.rgb[2]));
 
-function classify(r: number, g: number, b: number, lightnessOffset: number): string {
+function classify(r: number, g: number, b: number, correction: [number, number, number]): string {
   const sample = rgbToLab(r, g, b);
-  sample[0] = Math.max(0, Math.min(100, sample[0] + lightnessOffset));
+  sample[0] = Math.max(0, Math.min(100, sample[0] + correction[0]));
+  sample[1] += correction[1];
+  sample[2] += correction[2];
   let bestIndex = 0;
   let bestDistance = Infinity;
   for (let i = 0; i < PALETTE_LAB.length; i++) {
@@ -210,9 +212,15 @@ async function readFace(file: File, face: Face, rotation: number, cropMode: numb
       PALETTE.find((p) => p.hex === CENTRES[face])!.rgb[1],
       PALETTE.find((p) => p.hex === CENTRES[face])!.rgb[2],
     );
-    const lightnessOffset = Math.max(-18, Math.min(18, expectedCentreLab[0] - centreLab[0]));
+    // Calibrate each photo against its known centre sticker. This compensates for
+    // modest exposure and colour-cast changes without trusting the centre as a sample.
+    const correction: [number, number, number] = [
+      Math.max(-18, Math.min(18, expectedCentreLab[0] - centreLab[0])),
+      Math.max(-14, Math.min(14, expectedCentreLab[1] - centreLab[1])),
+      Math.max(-14, Math.min(14, expectedCentreLab[2] - centreLab[2])),
+    ];
     const colors = samples.map((sample, index) =>
-      index === 4 ? CENTRES[face] : classify(sample[0], sample[1], sample[2], lightnessOffset)
+      index === 4 ? CENTRES[face] : classify(sample[0], sample[1], sample[2], correction)
     );
 
     const blob = await new Promise<Blob>((resolve, reject) =>
