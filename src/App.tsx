@@ -1,0 +1,460 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+
+type Face = "U" | "R" | "F" | "D" | "L" | "B";
+type CubeState = Record<Face, string[]>;
+type StickerHit = { face: Face; index: number };
+
+const FACE_ORDER: Face[] = ["U", "R", "F", "D", "L", "B"];
+const FACE_NAMES: Record<Face, string> = {
+  U: "UP", R: "RIGHT", F: "FRONT", D: "DOWN", L: "LEFT", B: "BACK",
+};
+const FACE_COLORS: Record<Face, string> = {
+  U: "#f4f5f7", R: "#d94b43", F: "#36a66b",
+  D: "#f2d34f", L: "#f08b32", B: "#397bd7",
+};
+const PALETTE = [
+  { id: "white", name: "White", hex: "#f4f5f7" },
+  { id: "yellow", name: "Yellow", hex: "#f2d34f" },
+  { id: "red", name: "Red", hex: "#d94b43" },
+  { id: "orange", name: "Orange", hex: "#f08b32" },
+  { id: "blue", name: "Blue", hex: "#397bd7" },
+  { id: "green", name: "Green", hex: "#36a66b" },
+];
+
+function solvedCube(): CubeState {
+  return {
+    U: Array(9).fill(FACE_COLORS.U),
+    R: Array(9).fill(FACE_COLORS.R),
+    F: Array(9).fill(FACE_COLORS.F),
+    D: Array(9).fill(FACE_COLORS.D),
+    L: Array(9).fill(FACE_COLORS.L),
+    B: Array(9).fill(FACE_COLORS.B),
+  };
+}
+
+function cloneCube(cube: CubeState): CubeState {
+  return Object.fromEntries(FACE_ORDER.map((face) => [face, [...cube[face]]])) as CubeState;
+}
+
+function getStickerIndex(face: Face, x: number, y: number, z: number): number {
+  const row = 1 - y;
+  let col = 0;
+  switch (face) {
+    case "F": col = x + 1; break;
+    case "B": col = 1 - x; break;
+    case "U": return (1 - z) * 3 + (x + 1);
+    case "D": return (z + 1) * 3 + (x + 1);
+    case "R": col = 1 - z; break;
+    case "L": col = z + 1; break;
+  }
+  return row * 3 + col;
+}
+
+function CubeViewport({
+  cube,
+  onStickerClick,
+  selectedColor,
+}: {
+  cube: CubeState;
+  onStickerClick: (hit: StickerHit) => void;
+  selectedColor: string;
+}) {
+  const mountRef = useRef<HTMLDivElement>(null);
+  const sceneRef = useRef<{
+    renderer: THREE.WebGLRenderer;
+    scene: THREE.Scene;
+    camera: THREE.PerspectiveCamera;
+    controls: OrbitControls;
+    stickerMeshes: THREE.Mesh[];
+    raycaster: THREE.Raycaster;
+    pointer: THREE.Vector2;
+  } | null>(null);
+  const cubeRef = useRef(cube);
+  const clickRef = useRef(onStickerClick);
+  const colorRef = useRef(selectedColor);
+
+  useEffect(() => { cubeRef.current = cube; }, [cube]);
+  useEffect(() => { clickRef.current = onStickerClick; }, [onStickerClick]);
+  useEffect(() => { colorRef.current = selectedColor; }, [selectedColor]);
+
+  useEffect(() => {
+    const host = mountRef.current;
+    if (!host) return;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color("#0d131c");
+    const camera = new THREE.PerspectiveCamera(36, 1, 0.1, 100);
+    camera.position.set(5.4, 4.5, 6.7);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.setSize(host.clientWidth, host.clientHeight);
+    renderer.domElement.setAttribute("aria-label", "Interactive 3D Rubik's Cube. Drag to rotate and tap a sticker to recolour it.");
+    host.appendChild(renderer.domElement);
+
+    scene.add(new THREE.AmbientLight(0xffffff, 2.1));
+    const keyLight = new THREE.DirectionalLight(0xffffff, 2.2);
+    keyLight.position.set(4, 7, 6);
+    scene.add(keyLight);
+    const rimLight = new THREE.DirectionalLight(0x6ca9ff, 0.65);
+    rimLight.position.set(-5, 2, -4);
+    scene.add(rimLight);
+
+    const cubeGroup = new THREE.Group();
+    scene.add(cubeGroup);
+    const darkMaterial = new THREE.MeshStandardMaterial({
+      color: "#090c11", roughness: 0.58, metalness: 0.08,
+    });
+    const stickerMeshes: THREE.Mesh[] = [];
+    const stickerMaterialByKey = new Map<string, THREE.MeshStandardMaterial>();
+
+    const faces: Array<{
+      face: Face; normal: THREE.Vector3; rotation: THREE.Euler;
+    }> = [
+      { face: "F", normal: new THREE.Vector3(0, 0, 1), rotation: new THREE.Euler(0, 0, 0) },
+      { face: "B", normal: new THREE.Vector3(0, 0, -1), rotation: new THREE.Euler(0, Math.PI, 0) },
+      { face: "R", normal: new THREE.Vector3(1, 0, 0), rotation: new THREE.Euler(0, Math.PI / 2, 0) },
+      { face: "L", normal: new THREE.Vector3(-1, 0, 0), rotation: new THREE.Euler(0, -Math.PI / 2, 0) },
+      { face: "U", normal: new THREE.Vector3(0, 1, 0), rotation: new THREE.Euler(-Math.PI / 2, 0, 0) },
+      { face: "D", normal: new THREE.Vector3(0, -1, 0), rotation: new THREE.Euler(Math.PI / 2, 0, 0) },
+    ];
+
+    for (let x = -1; x <= 1; x++) {
+      for (let y = -1; y <= 1; y++) {
+        for (let z = -1; z <= 1; z++) {
+          const cubie = new THREE.Mesh(new THREE.BoxGeometry(0.97, 0.97, 0.97), darkMaterial);
+          cubie.position.set(x, y, z);
+          cubeGroup.add(cubie);
+
+          for (const faceInfo of faces) {
+            const { face, normal, rotation } = faceInfo;
+            const isOuter =
+              (face === "F" && z === 1) || (face === "B" && z === -1) ||
+              (face === "R" && x === 1) || (face === "L" && x === -1) ||
+              (face === "U" && y === 1) || (face === "D" && y === -1);
+            if (!isOuter) continue;
+
+            const index = getStickerIndex(face, x, y, z);
+            const key = `${face}-${index}`;
+            const material = new THREE.MeshStandardMaterial({
+              color: cubeRef.current[face][index],
+              roughness: 0.34,
+              metalness: 0.02,
+              side: THREE.DoubleSide,
+            });
+            stickerMaterialByKey.set(key, material);
+            const sticker = new THREE.Mesh(new THREE.PlaneGeometry(0.82, 0.82), material);
+            sticker.position.set(
+              x + normal.x * 0.492,
+              y + normal.y * 0.492,
+              z + normal.z * 0.492,
+            );
+            sticker.rotation.copy(rotation);
+            sticker.userData = { face, index };
+            stickerMeshes.push(sticker);
+            cubeGroup.add(sticker);
+          }
+        }
+      }
+    }
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.075;
+    controls.enablePan = false;
+    controls.minDistance = 5.3;
+    controls.maxDistance = 12;
+    controls.rotateSpeed = 0.72;
+    controls.target.set(0, 0, 0);
+    controls.update();
+
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    let pointerDown: { x: number; y: number } | null = null;
+
+    const onPointerDown = (event: PointerEvent) => {
+      pointerDown = { x: event.clientX, y: event.clientY };
+    };
+    const onPointerUp = (event: PointerEvent) => {
+      if (!pointerDown) return;
+      const moved = Math.hypot(event.clientX - pointerDown.x, event.clientY - pointerDown.y);
+      pointerDown = null;
+      if (moved > 6) return;
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(stickerMeshes, false);
+      if (!hits.length) return;
+      const data = hits[0].object.userData as StickerHit;
+      if (data.index === 4) return;
+      clickRef.current(data);
+    };
+    renderer.domElement.addEventListener("pointerdown", onPointerDown);
+    renderer.domElement.addEventListener("pointerup", onPointerUp);
+
+    let frame = 0;
+    const animate = () => {
+      frame = requestAnimationFrame(animate);
+      controls.update();
+      renderer.render(scene, camera);
+    };
+    animate();
+
+    const resizeObserver = new ResizeObserver(() => {
+      if (!host.clientWidth || !host.clientHeight) return;
+      camera.aspect = host.clientWidth / host.clientHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(host.clientWidth, host.clientHeight);
+    });
+    resizeObserver.observe(host);
+
+    sceneRef.current = { renderer, scene, camera, controls, stickerMeshes, raycaster, pointer };
+
+    return () => {
+      cancelAnimationFrame(frame);
+      resizeObserver.disconnect();
+      renderer.domElement.removeEventListener("pointerdown", onPointerDown);
+      renderer.domElement.removeEventListener("pointerup", onPointerUp);
+      controls.dispose();
+      scene.traverse((object) => {
+        if (object instanceof THREE.Mesh) {
+          object.geometry.dispose();
+          if (Array.isArray(object.material)) object.material.forEach((m) => m.dispose());
+          else object.material.dispose();
+        }
+      });
+      renderer.dispose();
+      renderer.domElement.remove();
+      sceneRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    const sceneData = sceneRef.current;
+    if (!sceneData) return;
+    for (const mesh of sceneData.stickerMeshes) {
+      const { face, index } = mesh.userData as StickerHit;
+      const material = mesh.material as THREE.MeshStandardMaterial;
+      material.color.set(cube[face][index]);
+    }
+  }, [cube]);
+
+  return <div className="cube-viewport" ref={mountRef} />;
+}
+
+function FaceMiniPreview({ face, cube }: { face: Face; cube: CubeState }) {
+  return (
+    <div className="mini-face" aria-label={`${FACE_NAMES[face]} face`}>
+      {cube[face].map((color, i) => <span key={i} style={{ background: color }} />)}
+    </div>
+  );
+}
+
+export default function App() {
+  const [cube, setCube] = useState<CubeState>(() => {
+    try {
+      const saved = localStorage.getItem("cubex-phase1-cube");
+      if (saved) {
+        const parsed = JSON.parse(saved) as CubeState;
+        if (FACE_ORDER.every((face) => Array.isArray(parsed[face]) && parsed[face].length === 9)) {
+          return parsed;
+        }
+      }
+    } catch { /* Ignore invalid local data and start solved. */ }
+    return solvedCube();
+  });
+  const [selectedColor, setSelectedColor] = useState(FACE_COLORS.F);
+  const [history, setHistory] = useState<CubeState[]>([]);
+  const [future, setFuture] = useState<CubeState[]>([]);
+  const [activeTab, setActiveTab] = useState<"build" | "scan">("build");
+  const [toast, setToast] = useState("Drag to rotate · Tap a sticker to edit");
+  const [showHelp, setShowHelp] = useState(false);
+
+  useEffect(() => {
+    localStorage.setItem("cubex-phase1-cube", JSON.stringify(cube));
+  }, [cube]);
+
+  const changedCount = useMemo(() => {
+    const solved = solvedCube();
+    return FACE_ORDER.reduce((sum, face) =>
+      sum + cube[face].filter((color, index) => color !== solved[face][index]).length, 0);
+  }, [cube]);
+
+  const applyCube = useCallback((next: CubeState) => {
+    setHistory((items) => [...items.slice(-49), cloneCube(cube)]);
+    setFuture([]);
+    setCube(next);
+  }, [cube]);
+
+  const handleStickerClick = useCallback(({ face, index }: StickerHit) => {
+    if (index === 4) return;
+    if (cube[face][index] === selectedColor) return;
+    const next = cloneCube(cube);
+    next[face][index] = selectedColor;
+    applyCube(next);
+  }, [cube, selectedColor, applyCube]);
+
+  const undo = () => {
+    if (!history.length) return;
+    const previous = history[history.length - 1];
+    setFuture((items) => [cloneCube(cube), ...items].slice(0, 50));
+    setCube(previous);
+    setHistory((items) => items.slice(0, -1));
+  };
+
+  const redo = () => {
+    if (!future.length) return;
+    const next = future[0];
+    setHistory((items) => [...items, cloneCube(cube)].slice(-50));
+    setCube(next);
+    setFuture((items) => items.slice(1));
+  };
+
+  const reset = () => {
+    if (changedCount === 0) {
+      setToast("Cube is already in its solved state");
+      return;
+    }
+    applyCube(solvedCube());
+    setToast("Cube reset to solved");
+  };
+
+  const scramblePreview = () => {
+    const next = solvedCube();
+    const colors = PALETTE.map((p) => p.hex);
+    for (const face of FACE_ORDER) {
+      for (let i = 0; i < 9; i++) {
+        if (i === 4) continue;
+        next[face][i] = colors[Math.floor(Math.random() * colors.length)];
+      }
+    }
+    applyCube(next);
+    setToast("Demo colour layout loaded — not a legal scramble");
+  };
+
+  return (
+    <main className="app-shell">
+      <header className="topbar">
+        <a className="brand" href="./" aria-label="CUBEX home">
+          <span className="brand-mark"><span /><span /><span /><span /></span>
+          <span>CUBEX</span>
+          <span className="brand-tag">3D CUBE STUDIO</span>
+        </a>
+        <div className="top-actions">
+          <span className="phase-pill"><i /> PHASE 01</span>
+          <button className="icon-button" onClick={() => setShowHelp((v) => !v)} aria-label="Help">?</button>
+        </div>
+      </header>
+
+      <section className="intro">
+        <div>
+          <div className="eyebrow">YOUR CUBE, YOUR CONTROL</div>
+          <h1>Build your <span>cube.</span></h1>
+          <p>Map every sticker in 3D. The solver comes next.</p>
+        </div>
+        <div className="mode-switch" role="tablist" aria-label="Cube input mode">
+          <button className={activeTab === "build" ? "mode active" : "mode"} onClick={() => setActiveTab("build")} role="tab" aria-selected={activeTab === "build"}>
+            <span className="mode-icon">◈</span> Manual builder
+          </button>
+          <button className={activeTab === "scan" ? "mode active" : "mode"} onClick={() => { setActiveTab("scan"); setToast("Camera scanning arrives in Phase 3"); }} role="tab" aria-selected={activeTab === "scan"}>
+            <span className="mode-icon">⌗</span> Scan cube <span className="soon">SOON</span>
+          </button>
+        </div>
+      </section>
+
+      {showHelp && (
+        <aside className="help-panel">
+          <strong>How to use the 3D builder</strong>
+          <p>Choose a sticker colour, then tap any non-centre sticker on the cube. Drag anywhere on the cube to rotate it. Scroll or pinch to zoom. The six centre stickers are fixed.</p>
+        </aside>
+      )}
+
+      <section className="workspace">
+        <div className="viewer-panel">
+          <div className="panel-heading">
+            <div><span className="section-kicker">LIVE 3D VIEW</span><h2>Cube editor</h2></div>
+            <span className="live-indicator"><i /> INTERACTIVE</span>
+          </div>
+          <CubeViewport cube={cube} onStickerClick={handleStickerClick} selectedColor={selectedColor} />
+          <div className="viewer-footer">
+            <span><span className="mouse-icon">↔</span> DRAG TO ROTATE</span>
+            <span><span className="mouse-icon">⌕</span> SCROLL TO ZOOM</span>
+            <span><span className="mouse-icon">●</span> TAP TO PAINT</span>
+          </div>
+        </div>
+
+        <aside className="editor-panel">
+          <div className="panel-heading compact">
+            <div><span className="section-kicker">STICKER PALETTE</span><h2>Choose a colour</h2></div>
+          </div>
+          <div className="palette-grid">
+            {PALETTE.map((color) => (
+              <button
+                key={color.id}
+                className={`swatch ${selectedColor === color.hex ? "selected" : ""}`}
+                onClick={() => setSelectedColor(color.hex)}
+                aria-label={`Select ${color.name}`}
+                aria-pressed={selectedColor === color.hex}
+              >
+                <span className="swatch-color" style={{ background: color.hex }} />
+                <span className="swatch-name">{color.name}</span>
+                {selectedColor === color.hex && <span className="swatch-check">✓</span>}
+              </button>
+            ))}
+          </div>
+
+          <div className="selected-colour">
+            <span className="selected-dot" style={{ background: selectedColor }} />
+            <div><small>ACTIVE COLOUR</small><strong>{PALETTE.find((p) => p.hex === selectedColor)?.name}</strong></div>
+            <span className="hex-code">{selectedColor.toUpperCase()}</span>
+          </div>
+
+          <div className="divider" />
+          <div className="panel-heading compact">
+            <div><span className="section-kicker">CUBE STATE</span><h2>Face overview</h2></div>
+            <span className="face-count">6 FACES</span>
+          </div>
+          <div className="face-overview">
+            {FACE_ORDER.map((face) => (
+              <div className="face-row" key={face}>
+                <span className="face-label">{face}</span>
+                <FaceMiniPreview face={face} cube={cube} />
+                <span className="face-name">{FACE_NAMES[face]}</span>
+                <span className="center-lock" title="Centre sticker is fixed">⌑</span>
+              </div>
+            ))}
+          </div>
+
+          <div className="divider" />
+          <div className="edit-actions">
+            <button className="secondary-button" onClick={undo} disabled={!history.length}>↶ Undo</button>
+            <button className="secondary-button" onClick={redo} disabled={!future.length}>↷ Redo</button>
+            <button className="secondary-button reset-button" onClick={reset}>Reset</button>
+          </div>
+          <button className="primary-button" onClick={() => setToast("Solver is being built in Phase 2")}>
+            <span>Continue to solver</span><span>→</span>
+          </button>
+          <button className="text-button" onClick={scramblePreview}>Load random colour demo</button>
+        </aside>
+      </section>
+
+      <section className="status-strip">
+        <div><span className="status-icon">◉</span><span><strong>{changedCount}</strong> stickers changed</span></div>
+        <div><span className="status-icon">▦</span><span><strong>54</strong> total stickers</span></div>
+        <div><span className="status-icon">⌑</span><span><strong>6</strong> fixed centres</span></div>
+        <div className="save-status"><span className="save-dot" /> Saved locally</div>
+      </section>
+
+      <footer className="footer">
+        <span>CUBEX <span className="footer-muted">· 3D CUBE STUDIO</span></span>
+        <span>PHASE 01 · MANUAL CUBE BUILDER</span>
+      </footer>
+
+      <div className="toast" role="status">{toast}</div>
+    </main>
+  );
+}
