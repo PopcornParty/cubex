@@ -385,7 +385,7 @@ export default function PhotoScanner({
     try {
       const result = await readFace(current.file, targetFace, current.rotation, null);
       URL.revokeObjectURL(current.url);
-      setPhotos((items) => ({ ...items, [targetFace]: { ...result, file: current.file, rotation: current.rotation } }));
+      setPhotos((items) => ({ ...items, [targetFace]: { ...result, file: current.file, rotation: current.rotation, overrides: current.overrides } }));
       setPreviewCube((items) => ({
         ...items,
         [targetFace]: result.colors.map((color, index) => index === 4 ? CENTRES[targetFace] : color),
