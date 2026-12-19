@@ -260,3 +260,75 @@ h1 span { color: #73b6ff; }
   .step-actions { flex-direction: column; }
   .step-actions .secondary-button, .step-next { flex: auto; width: 100%; min-height: 42px; }
 }
+
+
+/* Animated visual cue for the face used in the current solution step. */
+.move-visual {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  padding: 12px;
+  border: 1px solid #38516b;
+  border-radius: 10px;
+  background: rgba(7, 13, 21, .55);
+}
+.move-face-diagram {
+  position: relative;
+  flex: 0 0 88px;
+  width: 88px;
+  height: 88px;
+  padding: 7px;
+  border-radius: 10px;
+  background: #080d13;
+  box-shadow: inset 0 0 0 1px #34475c;
+}
+.move-face-grid {
+  display: grid;
+  width: 100%;
+  height: 100%;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 3px;
+}
+.move-face-grid span {
+  border: 2px solid rgba(255,255,255,.48);
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px rgba(0,0,0,.16);
+}
+.turn-arrow {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+.turn-arrow span {
+  display: grid;
+  place-items: center;
+  width: 53px;
+  height: 53px;
+  border: 3px solid #fff;
+  border-right-color: transparent;
+  border-radius: 50%;
+  background: rgba(8, 16, 27, .86);
+  color: #fff;
+  font-size: 38px;
+  line-height: 1;
+  text-shadow: 0 1px 9px rgba(0,0,0,.8);
+  box-shadow: 0 2px 14px rgba(0,0,0,.45);
+}
+.turn-arrow.clockwise span { animation: turn-clockwise 1.5s linear infinite; }
+.turn-arrow.anticlockwise span { animation: turn-anticlockwise 1.5s linear infinite; }
+.turn-arrow.half span { animation: turn-half 1.5s ease-in-out infinite; }
+@keyframes turn-clockwise { to { transform: rotate(360deg); } }
+@keyframes turn-anticlockwise { to { transform: rotate(-360deg); } }
+@keyframes turn-half { 0%, 10% { transform: rotate(0); } 50%, 90% { transform: rotate(180deg); } 100% { transform: rotate(360deg); } }
+.move-visual-caption { display: grid; gap: 5px; }
+.move-visual-caption strong { color: #9ccaff; font-size: 11px; letter-spacing: .12em; }
+.move-visual-caption span { color: #d6e2ef; font-size: 12px; }
+@media (prefers-reduced-motion: reduce) {
+  .turn-arrow span { animation: none !important; }
+}
+@media (max-width: 700px) {
+  .move-visual { justify-content: center; }
+  .move-face-diagram { flex-basis: 82px; width: 82px; height: 82px; }
+}
