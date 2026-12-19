@@ -19,14 +19,14 @@ let solverReady: Promise<void> | null = null;
 
 function initialiseSolver(): Promise<void> {
   if (!solverReady) {
-    solverReady = new Promise((resolve) => {
+    solverReady = new Promise<void>((resolve, reject) => {
       window.setTimeout(() => {
         try {
           Cube.initSolver();
           resolve();
         } catch (error) {
           solverReady = null;
-          throw error;
+          reject(error);
         }
       }, 30);
     });
